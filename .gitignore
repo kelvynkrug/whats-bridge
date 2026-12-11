@@ -1,0 +1,46 @@
+# Build output
+/bin/
+/dist/
+
+# Test and coverage
+*.test
+*.out
+coverage.*
+*.coverprofile
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Downloaded media
+/media/
+
+# Local state files and directories (session, tokens, logs)
+/token
+/session.db*
+/wa.db*
+/.whats-bridge/
+/state/
+/data/
+/tmp/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

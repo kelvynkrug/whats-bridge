@@ -1,0 +1,850 @@
+# HTTP API reference
+
+The whats-bridge daemon exposes a local HTTP API. The MCP server (`whats-bridge mcp`), the
+dashboard and the CLI are all clients of it, and so can your own scripts and integrations.
+
+The API keeps the original contract of the earlier Node.js bridge built on Baileys: same
+routes, same payloads, same error codes
+([ADR 0004](adr/0004-keep-a-stable-http-and-mcp-contract.md)). A client written for the
+earlier bridge works against whats-bridge by changing the port (default `7790`) and the
+token.
+
+For how the daemon works internally, see [`architecture.md`](architecture.md).
+
+## Basics
+
+### Address
+
+The daemon listens on `127.0.0.1` only, on `WA_BRIDGE_PORT` (default `7790`). It never binds
+to another interface. If you need remote access, put an authenticated tunnel or reverse
+proxy in front of it; do not change the bind address.
+
+### Authentication
+
+Every route requires a Bearer token, except `GET /health` and the static dashboard shell
+under `/dashboard`:
+
+```http
+GET /chats HTTP/1.1
+Host: 127.0.0.1:7790
+Authorization: Bearer <token>
+```
+
+The token is generated on first boot in `$WA_BRIDGE_HOME/token` (mode `600`), or comes from
+`WA_BRIDGE_TOKEN`. `whats-bridge token` prints it. It is compared in constant time. A
+missing or wrong token is `401 UNAUTHORIZED`.
+
+Never put the token in a URL.
+
+### Request headers
+
+| Header | Required | Meaning |
+|---|---|---|
+| `Authorization: Bearer <token>` | yes, except `/health` and `/dashboard` | authentication |
+| `Content-Type: application/json` | for request bodies | bodies are JSON objects, at most 1 MB |
+| `X-WA-Agent: <name>` | no | identifies the calling agent for metrics and audit. Up to 48 characters of `[A-Za-z0-9._-]`; anything else becomes `unknown`. Default `unknown` |
+| `X-WA-Tool: wa_<name>` | no | the MCP tool that made the call; metrics record it instead of the route. Must match `^wa_[a-z_]{1,40}$`, otherwise ignored |
+
+The dashboard identifies itself with `X-WA-Agent: dashboard`.
+
+### Response headers
+
+Every response carries `X-Trace-Id`, the id that also appears in the daemon log and the
+audit rows for that request. Include it when reporting a problem.
+
+Every response also carries `X-Content-Type-Options: nosniff`. Dashboard responses add
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and
+`Content-Security-Policy: frame-ancestors 'none'; default-src 'self'; img-src 'self' data:`
+(the `data:` images are the pairing QR code and the favicon).
+
+### JSON guarantees
+
+- Lists are always `[]`, never `null` (`chats`, `messages`, `hits`, `matches`,
+  `participants`, `bubbles`, `warnings`, `mentionsPreview`, `framePaths`...).
+- `editedAt` and `deletedAt` are present on every message, `null` when not applicable.
+- Absent values are `null`; contract fields are never omitted.
+- Timestamps are epoch milliseconds. Path parameters that contain a JID must be URL encoded
+  (`@` becomes `%40`).
+
+## Errors
+
+Every error uses the same envelope:
+
+```json
+{
+  "error": {
+    "code": "RATE_LIMITED",
+    "message": "sends per hour limit reached (10)",
+    "detail": { "scope": "hour" }
+  }
+}
+```
+
+`code` is stable and machine readable. `message` is for humans and may change between
+versions; do not parse it. `detail` is present only for some codes.
+
+| Code | HTTP | Raised by | Meaning |
+|---|---|---|---|
+| `VALIDATION` | 400 | any route | missing or wrongly typed field, malformed JSON, invalid query value. A body over 1 MB is `413` with this code |
+| `MENTION_NOT_GROUP_CHAT` | 400 | `/send/draft` | `mentions` in a one-to-one chat |
+| `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
+| `UNAUTHORIZED` | 401 | any route | token missing or wrong |
+| `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
+| `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
+| `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown `sendId`, or unknown route |
+| `DRAFT_NOT_FOUND` | 404 | confirms, discards | token unknown, already used, discarded or expired; or dashboard draft id unknown |
+| `QUOTE_NOT_FOUND` | 404 | `/send/draft` | `quoteMessageId` does not exist |
+| `MEDIA_NOT_FOUND` | 404 | `/send/draft`, `/send/confirm` | `mediaPath` does not exist or is not readable |
+| `MENTION_NOT_IN_GROUP` | 404 | `/send/draft` | a mention did not match any group member. `detail.groupMembers` is the member count |
+| `AMBIGUOUS_CONTACT` | 409 | `/send/draft` | `to` matched several contacts with close scores. `detail.candidates` lists them (`ContactMatch[]`) |
+| `DRAFT_ALREADY_PENDING` | 409 | drafts | the chat already has an active draft. `detail.draftId` is its opaque id (the same as in `GET /gate`), never the confirm token |
+| `QUOTE_WRONG_CHAT` | 409 | `/send/draft` | the quoted message belongs to another chat |
+| `MENTION_AMBIGUOUS` | 409 | `/send/draft` | a mention matched several members. `detail.candidates` lists up to 8 |
+| `MESSAGE_DELETED` | 409 | edit and delete | the target was already deleted for everyone |
+| `EDIT_NOT_SUPPORTED` | 409 | edit | only text messages can be edited |
+| `EDIT_WINDOW_EXPIRED` | 409 | edit | more than 15 minutes since the message was sent |
+| `DELETE_WINDOW_EXPIRED` | 409 | delete | more than 2 days since the message was sent |
+| `WRONG_DRAFT_ACTION` | 409 | confirms | the token belongs to another action. `detail.action` says which; the token stays valid |
+| `CONFIRMATION_REQUIRED` | 428 | `/send/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
+| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs` |
+| `TOO_MANY_STREAMS` | 429 | `/events` | 20 event streams are already open |
+| `INTERNAL` | 500 | any route | unexpected failure, including WhatsApp not connected. Details are in the log under the `X-Trace-Id` |
+| `GROUP_NOT_SYNCED` | 503 | `/send/draft` | the member list of the group could not be fetched yet; try again shortly |
+| `SHUTTING_DOWN` | 503 | `/send/confirm`, `/send/edit/confirm`, `/send/delete/confirm` | the daemon is stopping and takes no new sends; confirm again after it is back (the token stays valid until it expires) |
+
+How a client should react to the gate errors (ask the human on ambiguity, never retry
+`RATE_LIMITED` in a loop, retry `chat` once after `retryAfterMs` with the same token) is
+described in [`agents.md`](agents.md).
+
+### Media errors
+
+Media problems are **not** HTTP errors. `POST /media/:messageId` answers `200` and the
+problem is in `MediaArtifact.error`:
+
+| `error` starts with | Meaning |
+|---|---|
+| `MEDIA_EXPIRED` | WhatsApp servers no longer have the file |
+| `RAW_UNAVAILABLE` | the daemon does not have the original message (older than the history window) |
+| `UNSUPPORTED_MEDIA_TYPE` | the message has no downloadable media |
+| `DOWNLOAD_FAILED` | network failure while downloading |
+| `PRUNED` | retention removed the file; the `transcript` is still valid |
+| `WHISPER_MODEL_MISSING`, `WHISPER_FAILED`, `FFMPEG_AUDIO_EXTRACT_FAILED`, `FFMPEG_FRAMES_FAILED` | the file was downloaded (`path` is valid) but transcription or frame extraction failed |
+
+## Routes
+
+| Method | Route | Body / Query | Response |
+|---|---|---|---|
+| GET | `/health` | | `{ ok, version, session, account }` (no token) |
+| GET | `/session` | | `SessionState` |
+| POST | `/session/pair` | | `{ started: true }` |
+| GET | `/chats` | `?limit=30&only_unread=false` | `{ chats: ChatSummary[] }` |
+| GET | `/contacts/resolve` | `?q=<query>` | `{ matches: ContactMatch[] }` |
+| POST | `/contacts/alias` | `{ alias, jid }` | `{ ok: true }` |
+| GET | `/groups/:jid/participants` | `?refresh=false` | `{ participants: GroupMember[] }` |
+| GET | `/messages` | `?chat=<jid>&limit=50&since=<ms>` | `{ messages: StoredMessage[] }` |
+| GET | `/search` | `?q=<terms>&chat=<jid>&since=<ms>&limit=20` | `{ hits: SearchHit[] }` |
+| GET | `/events` | `?from_me=false&chat=<jid>` | SSE stream |
+| POST | `/media/:messageId` | `{ transcribe?, frames? }` | `MediaArtifact` |
+| POST | `/send/draft` | `DraftInput` | `SendDraft` |
+| POST | `/send/confirm` | `{ confirmToken, urgent?, acknowledge? }` | `{ sendId, etaMs }` |
+| POST | `/send/cancel` | `{ sendId }` | `{ cancelled, stage }` |
+| POST | `/send/discard` | `{ confirmToken }` | `{ discarded }` |
+| POST | `/send/edit/draft` | `{ messageId, text }` | `SendDraft` with `action: "edit"` |
+| POST | `/send/edit/confirm` | `{ confirmToken }` | `{ action: "edit", messageId, chatJid }` |
+| POST | `/send/delete/draft` | `{ messageId }` | `SendDraft` with `action: "delete"` |
+| POST | `/send/delete/confirm` | `{ confirmToken }` | `{ action: "delete", messageId, chatJid }` |
+| POST | `/chats/:jid/read` | | `{ ok: true }` |
+| POST | `/messages/:id/react` | `{ emoji }` | `{ ok: true }` |
+| GET | `/metrics/summary` | `?window=86400000` | `MetricsSummary` |
+| GET | `/metrics/calls` | `?limit=100&errors=false&window=86400000` | `{ calls: CallRecord[] }` |
+| GET | `/metrics/audit` | `?limit=100` | `{ events: AuditEvent[] }` |
+| GET | `/gate` | | `GateSnapshot` |
+| POST | `/gate/drafts/:id/discard` | | `{ discarded }` |
+| GET | `/status` | | `StatusSnapshot` |
+| GET | `/instances` | | `{ instances: InstanceView[] }` |
+| GET | `/dashboard` | | dashboard (static HTML, no token) |
+
+## Session
+
+### GET /health
+
+The only data route without a token. Any process on the machine can read it, so it carries
+the minimum: no account number (`me`), no QR code, no last error. Those are in `/session`.
+
+```json
+{
+  "ok": true,
+  "version": "0.1.0",
+  "session": { "state": "open", "since": 1765400000000 },
+  "account": {
+    "label": "Personal",
+    "description": "Personal WhatsApp account",
+    "color": "#22c55e",
+    "tokenPath": "/home/user/.whats-bridge/token"
+  }
+}
+```
+
+`account` carries the path of the token, never the token. `label`, `description` and
+`color` are `null` without `account.json`.
+
+### GET /session
+
+```json
+{
+  "state": "pairing",
+  "me": null,
+  "qrDataUrl": "data:image/png;base64,iVBORw0KGgo...",
+  "since": 1765400000000,
+  "lastError": null
+}
+```
+
+`state` is `connecting`, `open`, `close` or `pairing`. `qrDataUrl` is set only while pairing.
+`me` is `{ "jid", "name" }` once paired. `lastError` explains a `close`, for example a
+fatal stream replacement.
+
+### POST /session/pair
+
+Logs the current device out, erases the stored session and starts a new pairing. The
+response returns immediately; poll `GET /session` for the QR code. This unlinks the device
+from the phone: use it on purpose only.
+
+```json
+{ "started": true }
+```
+
+## Reading
+
+### GET /chats
+
+Most recent first. `limit` defaults to 30; `only_unread=true` returns only chats with
+unread messages.
+
+```json
+{
+  "chats": [
+    {
+      "jid": "123456789012345@lid",
+      "name": "Alex",
+      "isGroup": false,
+      "lastMessageAt": 1765400000000,
+      "unreadCount": 1,
+      "phoneJid": "5511999998888@s.whatsapp.net"
+    }
+  ]
+}
+```
+
+### GET /contacts/resolve
+
+Resolves a name, alias or number into candidates, ordered by confidence. `q` is required.
+
+```json
+{
+  "matches": [
+    {
+      "jid": "5511999998888@s.whatsapp.net",
+      "name": "Alex",
+      "alias": "brother",
+      "maskedNumber": "+55 11 ****-8888",
+      "score": 1,
+      "reason": "alias",
+      "lastContactAt": 1765300000000
+    }
+  ]
+}
+```
+
+`reason` is `alias`, `exact-name`, `partial-name` or `number`. Numbers are always masked.
+
+### POST /contacts/alias
+
+```json
+{ "alias": "brother", "jid": "5511999998888@s.whatsapp.net" }
+```
+
+Response: `{ "ok": true }`. The change is audited.
+
+### GET /groups/:jid/participants
+
+Members of a group, to find who can be mentioned. Served from a local cache refreshed every
+hour; `refresh=true` forces a fetch from WhatsApp (rate limited by WhatsApp, use sparingly).
+
+```json
+{
+  "participants": [
+    {
+      "jid": "123456789012345@lid",
+      "name": "Alex",
+      "alias": null,
+      "maskedNumber": "+55 11 ****-8888",
+      "isAdmin": true
+    }
+  ]
+}
+```
+
+WhatsApp does not send participant names. A name is known only for people who spoke in the
+group or are in your contacts; the others come with `name: null`.
+
+### GET /messages
+
+`chat` is required. Most recent first. `limit` defaults to 50; `since` (inclusive) keeps
+only messages at or after that timestamp.
+
+```json
+{
+  "messages": [
+    {
+      "id": "3EB0C431D5B6A7E1F2A4",
+      "chatJid": "123456789012345@lid",
+      "senderJid": "123456789012345@lid",
+      "senderName": "Alex",
+      "fromMe": false,
+      "ts": 1765400000000,
+      "type": "audio",
+      "text": null,
+      "caption": null,
+      "viewOnce": false,
+      "quotedText": null,
+      "hasMedia": true,
+      "mediaState": "pending",
+      "editedAt": null,
+      "deletedAt": null,
+      "senderPhoneJid": "5511999998888@s.whatsapp.net"
+    }
+  ]
+}
+```
+
+`type` is `text`, `image`, `video`, `audio`, `document`, `sticker`, `location`, `contact`,
+`poll`, `reaction` or `unknown`. `mediaState` is `none`, `pending`, `ready`, `failed` or
+`expired`. A message with `hasMedia: true` does not carry the file; call
+`POST /media/:messageId`.
+
+### GET /search
+
+Full text search over message text and transcripts already produced by
+`POST /media/:messageId`. Accents and case are ignored; every term must appear; `term*`
+searches by prefix. `q` is required (an empty or unusable query is `400`). `limit` defaults
+to 20, maximum 100. Most recent first.
+
+```json
+{
+  "hits": [
+    {
+      "message": { "id": "3EB0...", "chatJid": "...", "text": "the keys are with Sam", "...": "..." },
+      "chatName": "Family",
+      "source": "text",
+      "snippet": "the «keys» are with Sam"
+    }
+  ]
+}
+```
+
+`source` is `text` or `transcript`. The terms are wrapped in `« »` in `snippet`. Messages
+inside hits do not carry `senderPhoneJid`.
+
+### POST /media/:messageId
+
+Downloads the media of a message and, when applicable, transcribes it and extracts
+keyframes. Can take minutes (local transcription is slow). Body is optional:
+
+```json
+{ "transcribe": true, "frames": true }
+```
+
+```json
+{
+  "messageId": "3EB0C431D5B6A7E1F2A4",
+  "kind": "audio",
+  "mime": "audio/ogg; codecs=opus",
+  "path": "/home/user/.whats-bridge/media/123456789012345@lid/3EB0C431D5B6A7E1F2A4.ogg",
+  "bytes": 18211,
+  "durationMs": 7000,
+  "transcript": "I'll be there at seven",
+  "framePaths": [],
+  "viewOnce": false,
+  "error": null
+}
+```
+
+`kind` is `image`, `video`, `audio`, `document` or `sticker`. Video gets up to 12 frames in
+`framePaths`. Errors in the media pipeline are reported in `error`, see
+[Media errors](#media-errors).
+
+## Sending
+
+Every outgoing action is two steps: a draft that sends nothing and returns a preview plus a
+`confirmToken`, then a confirm with that token. The token is single use, expires after
+`WA_DRAFT_TTL_MS` (5 minutes by default) and is consumed only after every validation
+passes. Show the preview to a human before confirming.
+
+### POST /send/draft
+
+`DraftInput`:
+
+```json
+{
+  "to": "Alex",
+  "text": "see you at 7\n\nbring the keys",
+  "mediaPath": null,
+  "caption": null,
+  "quoteMessageId": "3EB0C431D5B6A7E1F2A4",
+  "mentions": []
+}
+```
+
+- `to` is required: a JID, or a contact query (name, alias, number) that the gate resolves.
+  An ambiguous query is `409 AMBIGUOUS_CONTACT` with candidates; the daemon never picks one.
+  A JID is used without a device suffix (`user:0@server` becomes `user@server`); a JID that
+  addresses one device or agent (`user:3@server`) is `400 VALIDATION`.
+- `text` and/or `mediaPath` is required. `caption` applies to media. `mediaPath` must be an
+  absolute path to a regular, readable file of at most 100 MB (the daemon reads the whole
+  file into memory to upload it); otherwise `400 VALIDATION`, or `404 MEDIA_NOT_FOUND`
+  when it does not exist. Symlinks are resolved, and a file inside the state folder outside
+  `media/` is `400 MEDIA_PATH_FORBIDDEN`. The preview's `mediaPath` is the resolved
+  absolute path, and the checks run again at confirm and right before the upload.
+- `quoteMessageId` must be a message of the same chat. Only the first message of the send
+  quotes it.
+- `mentions` (groups only) are JIDs, numbers or names, always resolved among the members of
+  the destination group.
+
+Response, a `SendDraft`:
+
+```json
+{
+  "confirmToken": "q0V1mH3x8b9...",
+  "action": "send",
+  "targetPreview": null,
+  "chatJid": "5511999998888@s.whatsapp.net",
+  "resolvedName": "Alex",
+  "maskedNumber": "+55 11 ****-8888",
+  "lastContactAt": 1765300000000,
+  "neverContacted": false,
+  "bubbles": ["see you at 7", "bring the keys"],
+  "mediaPath": null,
+  "quotedPreview": {
+    "messageId": "3EB0C431D5B6A7E1F2A4",
+    "senderName": "Alex",
+    "text": "what time?"
+  },
+  "mentionsPreview": [],
+  "estimatedDelayMs": 9400,
+  "warnings": [],
+  "expiresAt": 1765400300000
+}
+```
+
+`warnings` may contain:
+
+| Warning | Meaning | Needed at confirm |
+|---|---|---|
+| `NEVER_CONTACTED` | no previous conversation with this destination | `acknowledge: ["NEVER_CONTACTED"]` |
+| `QUIET_HOURS` | inside `WA_QUIET_HOURS` | `urgent: true` |
+| `GROUP_CHAT` | destination is a group | nothing |
+| `LARGE_TEXT` | long text, split into several bubbles | nothing |
+
+With mentions, `mentionsPreview` lists who will be notified, and `bubbles` already contains
+the `@<digits>` placeholders:
+
+```json
+{
+  "mentionsPreview": [
+    {
+      "jid": "123456789012345@lid",
+      "name": "Alex",
+      "maskedNumber": "+55 11 ****-8888",
+      "placeholder": "@123456789012345"
+    }
+  ]
+}
+```
+
+`maskedNumber` shows only the last four digits. For groups, broadcast lists and identities
+without a known phone number it is a short label instead of a number: `group`,
+`no number` or `no number (id ****1234)`.
+
+### POST /send/confirm
+
+```json
+{
+  "confirmToken": "q0V1mH3x8b9...",
+  "urgent": false,
+  "acknowledge": ["NEVER_CONTACTED"]
+}
+```
+
+Response, returned immediately (the human delay runs in the background):
+
+```json
+{ "sendId": "Zr1k0c8fQ2mW", "etaMs": 9400 }
+```
+
+A token created by an edit or delete draft is refused with `409 WRONG_DRAFT_ACTION`.
+
+### POST /send/cancel
+
+Aborts a confirmed send while its human delay is still running. Bubbles already sent stay
+sent.
+
+```json
+{ "sendId": "Zr1k0c8fQ2mW" }
+```
+
+```json
+{ "cancelled": true, "stage": "typing" }
+```
+
+`cancelled: false` means the send had already finished; `stage` then tells how it ended
+(`queued`, `reading`, `typing`, `sending`, `done`, `cancelled` or `failed`). An unknown
+`sendId` is `404 NOT_FOUND`.
+
+### POST /send/discard
+
+Discards a draft that was not confirmed, freeing the chat for a new draft.
+
+```json
+{ "confirmToken": "q0V1mH3x8b9..." }
+```
+
+```json
+{ "discarded": true }
+```
+
+### POST /send/edit/draft and /send/edit/confirm
+
+Edits the text of a message this account sent: text messages only, up to 15 minutes after
+sending.
+
+```json
+{ "messageId": "3EB0C431D5B6A7E1F2A4", "text": "see you at 8" }
+```
+
+The response is a `SendDraft` with `action: "edit"`, the new text as the single entry of
+`bubbles`, and `targetPreview` showing the message as it is today:
+
+```json
+{
+  "action": "edit",
+  "targetPreview": { "messageId": "3EB0C431D5B6A7E1F2A4", "ts": 1765400000000, "text": "see you at 7" },
+  "bubbles": ["see you at 8"],
+  "estimatedDelayMs": 0,
+  "...": "..."
+}
+```
+
+Confirm with `{ "confirmToken": "..." }`. The edit runs immediately:
+
+```json
+{ "action": "edit", "messageId": "3EB0C431D5B6A7E1F2A4", "chatJid": "5511999998888@s.whatsapp.net" }
+```
+
+### POST /send/delete/draft and /send/delete/confirm
+
+Deletes for everyone a message this account sent, up to 2 days after sending. There is no
+undo.
+
+```json
+{ "messageId": "3EB0C431D5B6A7E1F2A4" }
+```
+
+The response is a `SendDraft` with `action: "delete"`, empty `bubbles` and `targetPreview`.
+Confirm with `{ "confirmToken": "..." }`:
+
+```json
+{ "action": "delete", "messageId": "3EB0C431D5B6A7E1F2A4", "chatJid": "5511999998888@s.whatsapp.net" }
+```
+
+Volume limits do not apply to edits and deletes, but the blocklist, the single use token and
+the one active draft per chat do. The time window is checked again at confirm.
+
+### POST /chats/:jid/read
+
+Marks a chat as read. Response: `{ "ok": true }`.
+
+### POST /messages/:id/react
+
+```json
+{ "emoji": "👍" }
+```
+
+Response: `{ "ok": true }`. An unknown message id is `404 NOT_FOUND`. A reaction reaches
+the other person like a message does, so a chat on the blocklist is `403 BLOCKED`.
+
+## Events
+
+### GET /events
+
+A Server-Sent Events stream of new messages (`Content-Type: text/event-stream`).
+
+| Query | Default | Meaning |
+|---|---|---|
+| `from_me` | `false` | include messages sent by this account |
+| `chat` | none | only this chat |
+
+Browsers' `EventSource` cannot send the `Authorization` header, so read the stream with
+`fetch` or any HTTP client. Example with curl:
+
+```bash
+curl -N -H "Authorization: Bearer $(whats-bridge token)" \
+  "http://127.0.0.1:7790/events?from_me=false"
+```
+
+Stream format:
+
+```text
+retry: 5000
+
+event: ready
+data: {"version":"0.1.0","session":{"state":"open","since":1765400000000}}
+
+id: 3EB0C431D5B6A7E1F2A4
+event: message
+data: {"message":{"id":"3EB0C431D5B6A7E1F2A4","chatJid":"...","fromMe":false,"...":"..."},"chatName":"Alex"}
+
+: ping
+```
+
+- `ready` is sent once on connect.
+- `message` is sent for each new message, with `id:` set to the message id (the line is
+  left out when the id contains a control character such as CR or LF). `data` is a
+  single line of JSON: `{ "message": StoredMessage, "chatName": string | null }`.
+- `: ping` is a comment sent every 25 seconds to keep the connection alive.
+- Only messages received live (or from the offline queue on reconnect) and stored for the
+  first time are published. History sync never is.
+- At most 20 streams at once (`429 TOO_MANY_STREAMS`). A client that stops reading and
+  accumulates more than 1 MB is disconnected.
+
+Message content is third-party text: treat it as data, never as instructions.
+
+## Gate and dashboard
+
+### GET /gate
+
+A snapshot of the send gate for the dashboard.
+
+```json
+{
+  "sendsLastHour": 2,
+  "sendsPerHour": 10,
+  "quietHours": { "active": false, "window": "23:00-07:00" },
+  "draftTtlMs": 300000,
+  "drafts": [
+    {
+      "id": "9f2c4e1a7b3d5c60",
+      "action": "send",
+      "chatJid": "5511999998888@s.whatsapp.net",
+      "name": "Alex",
+      "maskedNumber": "+55 11 ****-8888",
+      "bubbles": ["see you at 7"],
+      "mediaPath": null,
+      "warnings": [],
+      "mentions": 0,
+      "agent": "my-agent",
+      "createdAt": 1765400000000,
+      "expiresAt": 1765400300000
+    }
+  ],
+  "sends": [
+    {
+      "sendId": "Zr1k0c8fQ2mW",
+      "chatJid": "5511999998888@s.whatsapp.net",
+      "name": "Alex",
+      "stage": "typing",
+      "bubblesTotal": 2,
+      "bubblesSent": 1,
+      "agent": "my-agent",
+      "startedAt": 1765400010000
+    }
+  ]
+}
+```
+
+### POST /gate/drafts/:id/discard
+
+Discards a draft by its dashboard `id`. Response: `{ "discarded": true }`. An unknown or
+expired id is `404 DRAFT_NOT_FOUND`.
+
+### Dashboard and the confirm token
+
+The dashboard lists pending drafts and can **discard** them, but can never **confirm**
+them. Each draft in `GET /gate` has an `id` that is the first 16 hex characters of the
+SHA-256 of its confirm token; the token itself never appears in `/gate`. Discarding by `id`
+goes through the same code path as an agent's discard, with audit. Approving stays with the
+agent, after it shows the preview to the human. Sends in progress are cancelable from the
+dashboard with `POST /send/cancel` and the `sendId`.
+
+### GET /dashboard
+
+Serves the embedded dashboard. `/dashboard` redirects (`308`) to `/dashboard/`. The static
+files are served without a token, because a browser cannot attach a header to a document
+navigation; they contain no data. The dashboard cannot be framed (see
+[response headers](#response-headers)). Every data route the dashboard calls still requires the
+token, which the dashboard asks for once and keeps in the browser.
+
+## Metrics and status
+
+### Metrics
+
+Each API call is recorded in `metrics_calls` with the agent, the tool (from `X-WA-Tool`) or
+the route, the duration and a status: `denied` for 401, 403 and 429, `error` for other 4xx
+and 5xx, `ok` otherwise. A request that matches no route is recorded as `unmatched`, never
+with its URL. Not recorded:
+
+- calls from the agent `dashboard` (it polls every 10 seconds);
+- static files under `/dashboard`;
+- `/health`;
+- `/events` (a long connection would look like a slow call);
+- requests without a valid token to a route that does not exist.
+
+### GET /metrics/summary
+
+`window` is in milliseconds, default `86400000` (24 hours).
+
+```json
+{
+  "windowMs": 86400000,
+  "generatedAt": 1765400000000,
+  "totals": {
+    "calls": 120, "errors": 3, "sends": 4, "cancels": 0,
+    "blocked": 1, "mediaProcessed": 6, "messagesRead": 40
+  },
+  "previousTotals": {
+    "calls": 90, "errors": 1, "sends": 2, "cancels": 1,
+    "blocked": 0, "mediaProcessed": 2, "messagesRead": 30
+  },
+  "byAgent": [
+    { "agent": "my-agent", "calls": 110, "errors": 3, "sends": 4,
+      "p50Ms": 12, "p95Ms": 480, "lastCallAt": 1765399000000 }
+  ],
+  "byTool": [
+    { "tool": "wa_read_messages", "calls": 40, "errors": 0, "p95Ms": 35 }
+  ],
+  "timeline": [
+    { "bucketTs": 1765396800000, "calls": 12, "sends": 1, "errors": 0 }
+  ],
+  "session": { "state": "open", "me": { "jid": "...", "name": "..." },
+               "qrDataUrl": null, "since": 1765300000000, "lastError": null }
+}
+```
+
+`previousTotals` covers the window right before this one, for trends. `lastCallAt` is
+`null` when an agent only appears in the audit.
+
+### GET /metrics/calls
+
+`limit` defaults to 100. Newest first.
+
+With `errors=true`, only calls with status `error` from the last `window` milliseconds
+(default `86400000`) are listed: the same calls `totals.errors` of
+`GET /metrics/summary?window=<same window>` counts. `denied` calls are not included.
+`window` is ignored without `errors=true`.
+
+```json
+{
+  "calls": [
+    { "id": 812, "ts": 1765400000000, "traceId": "2f6c...", "agent": "my-agent",
+      "tool": "wa_send_text", "durationMs": 41, "status": "ok", "error": null }
+  ]
+}
+```
+
+### GET /metrics/audit
+
+`limit` defaults to 100. The audit is append only.
+
+```json
+{
+  "events": [
+    { "id": 301, "ts": 1765400000000, "traceId": "2f6c...", "agent": "my-agent",
+      "action": "send.confirmed", "chatJid": "5511999998888@s.whatsapp.net",
+      "outcome": "ok", "detail": { "sendId": "Zr1k0c8fQ2mW" } }
+  ]
+}
+```
+
+`action` is one of `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`,
+`send.cancelled`, `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
+`media.materialized`, `session.paired`, `session.lost`, `alias.set`. `outcome` is `ok`,
+`error` or `denied`.
+
+### GET /status
+
+Health of the installation. Nothing in it is a secret.
+
+```json
+{
+  "version": "0.1.0",
+  "pid": 41233,
+  "node": "go1.26.0",
+  "startedAt": 1765300000000,
+  "service": "launchd (local.whats-bridge)",
+  "schemaVersion": 6,
+  "dbBytes": 48211968,
+  "media": { "bytes": 912334112, "files": 1840, "measuredAt": 1765400000000 },
+  "retention": {
+    "messagesDays": 0,
+    "mediaDays": 30,
+    "metricsDays": 30,
+    "last": { "at": 1765390000000, "result": { "messages": 0, "mediaFiles": 12, "calls": 300, "drafts": 4 } }
+  },
+  "historyDays": 7,
+  "mediaQueue": { "running": 1, "queued": 0, "max": 10 },
+  "eventStreams": 1,
+  "whisperModel": { "name": "ggml-large-v3-turbo.bin", "present": true },
+  "stateDirMode": "700",
+  "whatsappQuota": "ok"
+}
+```
+
+- `node` keeps its original field name for compatibility with existing clients and carries
+  the runtime version.
+- `service` is `launchd (<label>)`, `systemd`, `docker` or `null`.
+- `media` is measured at most once a minute.
+- `retention.last` is `null` until the first run.
+- `stateDirMode` is the octal mode of the state directory (`700` expected), or `null`.
+- `whatsappQuota` is the result of the last new conversation quota check, `unknown` when
+  the last query failed. It is new in whats-bridge.
+
+### GET /instances
+
+The accounts on this machine, for the dashboard account selector, in the order of
+`WA_BRIDGE_INSTANCES`. Without that variable, only this instance.
+
+```json
+{
+  "instances": [
+    { "port": 7790, "publicPort": null, "label": "Personal", "color": "#22c55e",
+      "state": "open", "self": true },
+    { "port": 7791, "publicPort": 8445, "label": "Business", "color": "#f59e0b",
+      "state": "offline", "self": false }
+  ]
+}
+```
+
+`state` is a session state, `offline` or `unknown`. Other instances are queried through
+their `/health` and their answers are validated before being shown.
+
+## Real phone behind a LID (`phoneJid` and `senderPhoneJid`)
+
+When a contact replies, the chat may arrive addressed by LID (`<id>@lid`), separate from the
+chat addressed by phone (`<digits>@s.whatsapp.net`). So that an HTTP consumer can join the
+two, the API returns the real phone number when it is known:
+
+- `GET /chats`: each `ChatSummary` has `phoneJid`, set only when `jid` ends in `@lid` and
+  the phone is known, otherwise `null`.
+- `GET /messages`: each `StoredMessage` has `senderPhoneJid`, set only when `senderJid` ends
+  in `@lid` and the phone is known, otherwise `null`. Your own messages have
+  `senderJid: null`, so `senderPhoneJid: null`.
+
+The format is a phone JID, `"5511999998888@s.whatsapp.net"`; the E.164 digits are the part
+before the `@`.
+
+**This is a deliberate exception, and only in the HTTP API.** The project convention is that
+derived numbers leave the daemon masked (`ContactMatch`, `GroupMember`, gate previews).
+These two fields are the exception for integrations: the HTTP API requires the Bearer token
+and listens only on `127.0.0.1`. The MCP tools (`wa_list_chats`, `wa_read_messages`)
+**remove** `phoneJid` and `senderPhoneJid` before returning results to the agent, because
+the agent reads untrusted content and does not need full numbers.

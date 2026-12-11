@@ -1,0 +1,70 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - revive
+    - staticcheck
+    - unused
+  settings:
+    misspell:
+      locale: US
+      # "cancelled" is part of the HTTP contract (send status, JSON fields), kept for compatibility with existing clients.
+      ignore-rules:
+        - cancelled
+        - cancelling
+    gosec:
+      excludes:
+        - G104 # unhandled errors are errcheck's job; the hits are rows.Close on error paths
+        - G115 # integer conversions of protobuf timestamps and counters, all in range
+        - G202 # concatenated SQL only adds "?" placeholders and constant table names
+        - G204 # subprocesses are ffmpeg, whisper-cli, launchctl, systemctl, from local config
+        - G301 # 0755 for the launchd/systemd unit folders, which other tools must read
+        - G302 # flagged on chmod 0700 of directories
+        - G304 # every path comes from the local configuration or the database
+        - G306 # 0644 for launchd plists and systemd units, as those tools expect
+        - G404 # math/rand only for reconnect jitter
+        - G703 # same as G304, through taint analysis
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - sayRepetitiveInsteadOfStutters
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: error-strings
+        - name: error-return
+        - name: errorf
+        - name: blank-imports
+        - name: context-as-argument
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/kelvynkrug/whats-bridge
+  exclusions:
+    generated: lax

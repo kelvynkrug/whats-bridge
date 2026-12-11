@@ -1,0 +1,243 @@
+# Operations
+
+Everything here applies to one instance. For another instance, put
+`WA_BRIDGE_HOME=<its folder>` in front of each command (see
+[`installation.md`](installation.md#multiple-accounts)).
+
+## The golden rule: one daemon per state folder
+
+A WhatsApp session must be owned by exactly one process. Two processes using the same
+credentials get the session dropped by WhatsApp and you have to pair again. The daemon
+takes a lock on `$WA_BRIDGE_HOME/.lock` at boot and exits if it is already held, and it
+binds the HTTP port before touching the session, so a second process fails early. Still:
+pick one way of running each instance (manual `start`, service, or Docker) and never mix
+them.
+
+## Lifecycle
+
+| Command | What it does |
+|---|---|
+| `whats-bridge start` | starts the daemon in the background, or starts the service if one is installed |
+| `whats-bridge stop` | stops it (with a service installed, unloads it until the next login or `start`) |
+| `whats-bridge restart` | stops and starts again; required after changing the `.env` or upgrading the binary |
+| `whats-bridge status` | process, port and WhatsApp session state |
+| `whats-bridge logs` | follows the daemon log |
+| `whats-bridge token` | prints the API token (`-copy` copies it to the clipboard instead) |
+| `whats-bridge open` | opens the dashboard, already authenticated |
+| `whats-bridge pair` | shows a QR code to link the device; on a linked account it asks first, because relinking unlinks the current device (`-yes` skips the question) |
+| `whats-bridge doctor` | full health check of the installation |
+| `whats-bridge service install\|status\|uninstall` | manages the launchd or systemd user service |
+| `whats-bridge import --from <dir>` | imports the state folder of a Baileys-based bridge (daemon must be stopped) |
+| `whats-bridge daemon` | runs the daemon in the foreground; this is what services and Docker run |
+| `whats-bridge mcp` | stdio MCP server, started by each agent |
+
+While the daemon is running, `pair`, `status` and `doctor` talk to it only over HTTP and
+never open the database or the session themselves.
+
+`stop` and `restart` signal the pid in `daemon.pid` only after proving it is this
+instance's daemon: the instance lock must be held, and when `lsof` is available the pid
+must be the one listening on the port. A pid file left behind by a crash is removed
+without signalling anything, so a reused pid never gets killed.
+
+`open` passes the token to `open` (macOS) or `xdg-open` in the URL fragment. The fragment
+never reaches the server and the dashboard removes it from the address bar, but for a
+moment the full URL is visible to other local users in the process list. On a shared
+machine, open the dashboard by hand and paste the token instead
+(`whats-bridge token -copy`).
+
+Shutdown on `SIGTERM` or `SIGINT` closes the API and the event stream, cancels sends that
+are still waiting and media jobs in progress (killing ffmpeg and whisper-cli), disconnects
+from WhatsApp without logging out, and closes the databases. If that takes more than 8
+seconds the process exits with status 1.
+
+## Logs
+
+The main log is `$WA_BRIDGE_HOME/logs/daemon.log`, in JSON Lines, one event per line,
+with a `traceId` per HTTP request and secrets redacted.
+
+```bash
+whats-bridge logs                                              # follow
+jq 'select(.level == "ERROR")' ~/.whats-bridge/logs/daemon.log | tail -n 50
+jq 'select(.traceId == "<trace-id>")' ~/.whats-bridge/logs/daemon.log
+```
+
+On macOS the service also writes launchd stdout and stderr files in the same folder. On
+Linux, `journalctl --user -u whats-bridge -f` shows what systemd captured.
+
+`LOG_LEVEL=debug` turns on the daemon's debug logs and raises whatsmeow from `warn` to
+`info`. whatsmeow protocol logs (raw nodes) need `WA_PROTOCOL_DEBUG=true` (default `false`)
+on top of `LOG_LEVEL=debug`. Protocol logs can contain session secrets: do not share them,
+and turn the flag off when you are done.
+
+## Status and doctor
+
+`whats-bridge status` shows whether the process is up, which port it uses, whether it runs
+under a service, and the session state (connected, waiting for pairing, logged out, or a
+fatal reason such as a replaced stream).
+
+`whats-bridge doctor` goes further: binary and state folder permissions, ffmpeg,
+`whisper-cli` and model file, database schema version, service configuration, port, and
+whether the state folder or daemon of a Baileys-based bridge is in the way. Run it first
+when something looks wrong, and include its output (it contains no secrets) when you open
+an issue.
+
+The dashboard shows the same information plus pending drafts (which you can discard),
+sends in progress (which you can cancel), live incoming messages, metrics per agent and
+per tool, and the audit trail. The dashboard never confirms a send.
+
+## State folder and backups
+
+```
+~/.whats-bridge/
+├── session.db     whatsmeow session store (SECRET), plus session.db-wal and -shm
+├── token          local API token, chmod 600 (SECRET)
+├── wa.db          chats, messages, contacts, drafts, sends, audit, metrics
+├── media/         downloaded media, transcripts and keyframes
+├── models/        whisper model
+├── logs/          daemon.log
+├── .env           optional, settings for this instance
+├── account.json   optional, label, description and color of this instance
+└── blocklist.json optional, JIDs to never send to
+```
+
+The daemon reapplies `chmod 700` to the folder and `600` to `session.db` at every boot.
+
+**Backing up `wa.db`.** This works with the daemon running:
+
+```bash
+sqlite3 ~/.whats-bridge/wa.db ".backup $HOME/.whats-bridge/wa.db.bak"
+```
+
+**Backing up `session.db`.** Stop the daemon first and copy `session.db` together with its
+`-wal` and `-shm` files. Treat the copy exactly like the original: it is a full credential
+for your WhatsApp account. Store it encrypted or not at all. Restoring an old session
+copy after the device has been used elsewhere may not work; pairing again is always an
+option.
+
+**Safe to delete:** `media/` (files can be downloaded again while WhatsApp still keeps
+them; transcripts stay in the database) and `logs/`.
+
+**Deleting `session.db`** unlinks the daemon from your account: you will need to pair
+again.
+
+Make a backup of `wa.db` before upgrading. The daemon migrates the schema on boot, and you
+can check the current version with `sqlite3 ~/.whats-bridge/wa.db "PRAGMA user_version;"`.
+
+## History and retention
+
+When you pair, the phone sends recent history once; the daemon keeps the last
+`WA_HISTORY_DAYS` days (default 7). Messages that arrive while the daemon is stopped are
+delivered when it reconnects.
+
+Retention runs at boot and every 6 hours. `0` disables an item.
+
+| Variable | Default | What it removes |
+|---|---|---|
+| `WA_RETENTION_MESSAGES_DAYS` | `0` (never) | messages older than N days, and their media |
+| `WA_RETENTION_MEDIA_DAYS` | `30` | media files on disk; transcripts stay in the database |
+| `WA_RETENTION_METRICS_DAYS` | `30` | per call metrics and expired drafts |
+
+The audit log is never deleted, and retention never touches files outside the media
+folder.
+
+## Search index
+
+Search uses SQLite FTS5 indexes kept up to date by triggers. The daemon never runs
+`VACUUM`. If you run it by hand, rebuild the indexes afterwards, with the daemon stopped:
+
+```bash
+sqlite3 ~/.whats-bridge/wa.db \
+  "INSERT INTO messages_fts(messages_fts) VALUES('rebuild'); INSERT INTO media_fts(media_fts) VALUES('rebuild');"
+```
+
+## Quiet hours and send limits
+
+Every send goes through a gate. These limits are counted per daemon instance.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WA_QUIET_HOURS` | `23:00-07:00` | inside this window, confirming a send requires `urgent: true` |
+| `WA_SENDS_PER_HOUR` | `10` | sends per hour, across all chats |
+| `WA_SENDS_PER_DAY` | `40` | sends per rolling 24 hours |
+| `WA_CHAT_MIN_INTERVAL_SECONDS` | `30` | minimum interval between sends to the same chat (`0` disables) |
+| `WA_NEW_CONTACTS_PER_DAY` | `3` | new conversations per 24 hours (`0` blocks them) |
+| `WA_DRAFT_TTL_MS` | `300000` | how long a draft can wait for confirmation |
+| `WA_SEND_MAX_DELAY_MS` | `45000` | cap on the simulated reading and typing delay of one send |
+| `WA_SEND_TYPING` | `false` | show you online and "typing" while a send runs; your phone does not notify during that time |
+
+Before confirming a first contact, the daemon also asks WhatsApp for the account's own
+new conversation quota. If WhatsApp reports a temporary lock, the send is refused. If the
+check fails, the gate falls back to the local limits and `status` shows the quota as
+unknown.
+
+Sends are paced like a person: text is split into a few message bubbles, with reading and
+typing time between them, and a window to cancel before the last one goes out. By default
+the daemon never shows "typing" and never marks itself as online, so your phone keeps
+getting notifications. With `WA_SEND_TYPING=true` it shows "typing" during that time and
+goes back offline when the send ends; your phone does not notify while a send runs.
+
+None of this guarantees an account will not be restricted. WhatsApp's rules are not
+public; the limits only avoid the most obvious automated patterns.
+
+`blocklist.json` in the state folder lists who can never receive a message or a reaction:
+
+```json
+{ "jids": ["5511999998888@s.whatsapp.net", "+55 11 98888-7777", "120363000000000000@g.us"] }
+```
+
+Each entry is a JID or a plain phone number with country code; a bare array without the
+`jids` key also works. Blocking a phone also blocks the LID address WhatsApp uses for the
+same person, and the other way around. Blocked targets are refused both when drafting and
+when confirming. The file is read again within 5 seconds of a change. If it cannot be
+parsed, nobody in it is blocked and the daemon logs an error
+(`blocklist.json is invalid and is being ignored`), so check the log after editing it.
+
+## Troubleshooting
+
+Start with `whats-bridge status`, then `whats-bridge doctor`, then the log.
+
+**Logged out.** The device was unlinked on the phone, or WhatsApp ended the session. The
+status shows the session as logged out and the daemon waits for a new pairing. Run
+`whats-bridge pair` and scan the new QR code.
+
+**Stream replaced.** Another client connected with the same credentials. This is treated
+as fatal: the daemon logs it, does not reconnect, and `status` shows the reason. Find and
+stop the other process (a second daemon, a Docker container, a service and a manual start
+running together) before restarting. If the phone shows the device as removed, pair
+again.
+
+**Client outdated.** WhatsApp rejected the whatsmeow version this build uses. This is
+fatal too: the daemon stops reconnecting and `status` asks you to update whats-bridge.
+Install a newer release and restart.
+
+**Port in use.** The daemon binds `127.0.0.1:<port>` before connecting to WhatsApp, so it
+fails without touching the session. Check what is using the port
+(`lsof -iTCP:7790 -sTCP:LISTEN`). If it is another whats-bridge instance, you probably
+forgot `WA_BRIDGE_HOME` or gave two instances the same port.
+
+**Lock held.** Another daemon already owns this state folder. Use `whats-bridge status` or
+`service status` to find it, and stop it before starting a new one. Do not delete the
+lock file while a daemon is running.
+
+**QR code expired.** QR codes last well under a minute. Run `whats-bridge pair` again and
+scan quickly, or keep the dashboard open, which refreshes the code on its own.
+
+**Transcription fails.** `wa_media` returns the file path with an error such as a missing
+whisper model or an ffmpeg failure. `doctor` tells you which binary or model is missing.
+
+**Media expired.** WhatsApp servers discard old media. If the file was never downloaded,
+it cannot be recovered.
+
+## Remote dashboard access
+
+The daemon only listens on `127.0.0.1`, and it must stay that way. Never bind it to
+`0.0.0.0` and never publish the port on a public interface: that would expose your
+messages and the send API to everyone on the same network.
+
+To open the dashboard from another device, use a private tunnel or VPN that forwards to
+the local port and is reachable only by your own devices, for example `tailscale serve`
+limited to your tailnet. Never use a public tunnel such as `tailscale funnel`. Serve the
+dashboard on a port of its own, at the root path, since it builds API URLs from the root.
+The dashboard still asks for the API token once per browser (`whats-bridge token -copy` copies
+it). It refuses to be framed by other pages (`X-Frame-Options` and a CSP), so keep it at
+the root of its own origin rather than embedding it elsewhere.
