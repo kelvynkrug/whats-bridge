@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>whats-bridge · painel</title>
+<title data-i18n="title">whats-bridge</title>
 <meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
 <!-- "Adicionar à Tela de Início" no iPhone abre o painel em tela cheia, com ícone próprio.
@@ -55,15 +55,15 @@
     </svg>
     <h1>whats-bridge</h1>
     <p id="auth-account" class="instance hidden"></p>
-    <p class="auth-sub">Painel local, protegido pelo token desta instância.</p>
+    <p class="auth-sub" data-i18n="auth.sub"></p>
     <label for="token-input" class="micro">Bearer token</label>
-    <input id="token-input" type="password" autocomplete="off" placeholder="cole o token aqui">
-    <button id="token-submit" class="btn primary">Entrar</button>
+    <input id="token-input" type="password" autocomplete="off" data-i18n-attr="placeholder:auth.placeholder">
+    <button id="token-submit" class="btn primary" data-i18n="auth.submit"></button>
     <p id="auth-error" class="auth-error hidden" role="alert"></p>
     <div class="auth-hint">
-      <p>O token fica em <code id="auth-token-path">~/.whats-bridge/token</code>, gerado no primeiro boot.</p>
-      <p>O jeito mais fácil: <code>whats-bridge open</code> abre o painel já autenticado.</p>
-      <p class="muted-note">Fica salvo só neste navegador. Cada número tem o próprio daemon e o próprio token.</p>
+      <p data-i18n="auth.hintPath"><code id="auth-token-path" data-slot="path">~/.whats-bridge/token</code></p>
+      <p data-i18n="auth.hintOpen"></p>
+      <p class="muted-note" data-i18n="auth.hintStore"></p>
     </div>
   </div>
 </div>
@@ -76,23 +76,23 @@
         <path d="M11 16c3-6 7-6 10 0"/><path d="M11 16c3 6 7 6 10 0" opacity=".45"/>
       </svg>
       <span>whats-bridge</span>
-      <span id="brand-account" class="instance hidden" title="Rótulo desta instância (account.json)"></span>
+      <span id="brand-account" class="instance hidden" data-i18n-attr="title:account.labelTitle"></span>
       <div class="account-switch hidden" id="account-switch">
-        <button class="instance account-btn" id="account-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" title="Trocar de conta">
+        <button class="instance account-btn" id="account-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" data-i18n-attr="title:account.switch">
           <span id="account-btn-label"></span><svg class="ic chev-down"><use href="#i-chev"/></svg>
         </button>
-        <div class="account-menu hidden" id="account-menu" role="menu" aria-label="Contas desta máquina"></div>
+        <div class="account-menu hidden" id="account-menu" role="menu" data-i18n-attr="aria-label:account.menu"></div>
       </div>
     </div>
 
-    <button class="search-trigger" id="open-search" aria-label="Buscar mensagens (atalho ⌘K)">
-      <svg class="ic"><use href="#i-search"/></svg><span class="label">Buscar mensagens e áudios</span><span class="kbd">⌘K</span>
+    <button class="search-trigger" id="open-search" data-i18n-attr="aria-label:top.searchAria">
+      <svg class="ic"><use href="#i-search"/></svg><span class="label" data-i18n="top.search"></span><span class="kbd">⌘K</span>
     </button>
 
     <div class="spacer"></div>
 
     <div class="seg-wrap">
-      <div class="seg" role="group" aria-label="Janela de tempo" id="window-seg">
+      <div class="seg" role="group" data-i18n-attr="aria-label:top.window" id="window-seg">
         <button aria-pressed="false" data-window="3600000">1h</button>
         <button aria-pressed="true" data-window="86400000">24h</button>
         <button aria-pressed="false" data-window="604800000">7d</button>
@@ -101,199 +101,200 @@
     </div>
 
     <div class="live" id="live" data-paused="false">
-      <span class="lamp" aria-hidden="true"></span><span class="txt" id="updated">conectando</span>
+      <span class="lamp" aria-hidden="true"></span><span class="txt" id="updated" data-i18n="live.connecting"></span>
     </div>
-    <button class="icon-btn" id="pause" aria-label="Pausar atualização" aria-pressed="false"><svg class="ic"><use href="#i-pause"/></svg></button>
-    <button class="icon-btn" id="change-token" aria-label="Trocar token de acesso"><svg class="ic"><use href="#i-key"/></svg></button>
+    <button class="icon-btn" id="pause" data-i18n-attr="aria-label:top.pause" aria-pressed="false"><svg class="ic"><use href="#i-pause"/></svg></button>
+    <button class="icon-btn" id="change-token" data-i18n-attr="aria-label:top.changeToken"><svg class="ic"><use href="#i-key"/></svg></button>
   </header>
 
   <div class="banner" role="alert" id="banner">
     <svg class="ic"><use href="#i-info"/></svg>
-    <strong>Daemon fora do ar.</strong>
-    <span class="grow"><span id="banner-text">Sem resposta.</span> Nova tentativa em <span class="mono" id="retry">10s</span>.</span>
-    <button class="btn sm" id="retry-now"><svg class="ic"><use href="#i-refresh"/></svg>Tentar agora</button>
+    <strong data-i18n="banner.title"></strong>
+    <span class="grow" data-i18n="banner.retry"><span id="banner-text" data-slot="text"></span><span class="mono" id="retry" data-slot="retry">10s</span></span>
+    <button class="btn sm" id="retry-now" data-i18n="banner.retryNow"><svg class="ic"><use href="#i-refresh"/></svg></button>
   </div>
 
   <main>
     <!-- Sessão: o destaque da página -->
-    <section class="card hero stale" aria-label="Sessão do WhatsApp" id="hero">
+    <section class="card hero stale" data-i18n-attr="aria-label:session.aria" id="hero">
       <div class="hero-state">
-        <span class="micro">Sessão</span>
-        <div class="state-line"><span class="signal" aria-hidden="true"></span><span class="state-name" id="state-name">Carregando</span></div>
+        <span class="micro" data-i18n="session.label"></span>
+        <div class="state-line"><span class="signal" aria-hidden="true"></span><span class="state-name" id="state-name" data-i18n="session.loading"></span></div>
         <div class="who" id="who"></div>
         <div class="who" id="since"></div>
         <div class="session-error hidden" id="session-error"></div>
       </div>
       <div class="gauges">
         <div class="gauge">
-          <span class="micro">Envios na última hora</span>
+          <span class="micro" data-i18n="gauge.sent"></span>
           <span class="val"><span id="sent-hour">0</span><small id="sent-limit"> / 10</small></span>
           <div class="slots" id="slots" aria-hidden="true"></div>
           <span class="hint" id="sent-hint"></span>
         </div>
         <div class="gauge">
-          <span class="micro">Horário de silêncio</span>
-          <span class="val" id="quiet">inativo</span>
+          <span class="micro" data-i18n="gauge.quiet"></span>
+          <span class="val" id="quiet" data-i18n="gauge.quietOff"></span>
           <span class="hint" id="quiet-hint"></span>
         </div>
         <div class="gauge">
-          <span class="micro">Gate de envio</span>
-          <span class="val"><span id="pending-count">0</span><small> aguardando aprovação</small></span>
+          <span class="micro" data-i18n="gauge.gate"></span>
+          <span class="val"><span id="pending-count">0</span><small data-i18n="gauge.pending"></small></span>
           <span class="hint" id="gate-hint"></span>
         </div>
       </div>
       <div class="hero-actions">
-        <button class="btn" id="repair"><svg class="ic"><use href="#i-qr"/></svg>Parear de novo</button>
-        <button class="btn" id="show-logs"><svg class="ic"><use href="#i-log"/></svg>Ver logs</button>
+        <button class="btn" id="repair" data-i18n="hero.repair"><svg class="ic"><use href="#i-qr"/></svg></button>
+        <button class="btn" id="show-logs" data-i18n="hero.logs"><svg class="ic"><use href="#i-log"/></svg></button>
       </div>
     </section>
 
     <!-- Pareamento: substitui o resto da página -->
-    <section class="card pairing" aria-label="Pareamento">
+    <section class="card pairing" data-i18n-attr="aria-label:pair.aria">
       <div class="qr-col">
-        <div class="qr-wrap"><img id="qr-image" alt="QR de pareamento do WhatsApp"></div>
+        <div class="qr-wrap"><img id="qr-image" alt="" data-i18n-attr="alt:pair.qrAlt"></div>
         <div class="bar" aria-hidden="true"><i id="qr-bar" class="full"></i></div>
       </div>
       <div>
-        <span class="micro">Aguardando pareamento</span>
-        <h2>Conecte o seu WhatsApp</h2>
-        <p class="who" id="qr-hint">O QR troca a cada ~20s; o próximo aparece aqui sozinho.</p>
+        <span class="micro" data-i18n="pair.waiting"></span>
+        <h2 data-i18n="pair.title"></h2>
+        <p class="who" id="qr-hint" data-i18n="pair.qrHint"></p>
         <ol class="steps">
-          <li><span>No celular, abra o WhatsApp e vá em <b>Aparelhos conectados</b>.</span></li>
-          <li><span>Toque em <b>Conectar um aparelho</b> e aponte para o QR.</span></li>
-          <li><span>Espere a sincronização: os últimos <b id="history-days">7 dias</b> de conversa entram nos primeiros minutos.</span></li>
+          <li><span data-i18n="pair.step1"></span></li>
+          <li><span data-i18n="pair.step2"></span></li>
+          <li><span data-i18n="pair.step3"><b id="history-days" data-slot="days"></b></span></li>
         </ol>
-        <div class="note"><svg class="ic"><use href="#i-info"/></svg><span>O whats-bridge usa uma biblioteca não oficial. Use no seu número, sem disparo em massa: a conta pode ser banida.</span></div>
+        <div class="note"><svg class="ic"><use href="#i-info"/></svg><span data-i18n="pair.note"></span></div>
       </div>
     </section>
 
     <!-- Agora -->
     <section class="card span-4 dash stale" aria-labelledby="h-drafts" id="panel-drafts">
-      <div class="card-head"><h2 id="h-drafts">Aguardando aprovação</h2><span class="sub">rascunhos do gate</span></div>
+      <div class="card-head"><h2 id="h-drafts" data-i18n="drafts.title"></h2><span class="sub" data-i18n="drafts.sub"></span></div>
       <div class="card-body">
         <div class="queue has-data" id="drafts"></div>
-        <div class="empty"><p>Nenhum rascunho esperando você.</p><p class="muted-note">Quando um agente preparar um envio, ele aparece aqui até ser aprovado (no agente) ou expirar.</p></div>
+        <div class="empty"><p data-i18n="drafts.empty"></p><p class="muted-note" data-i18n="drafts.emptyNote"></p></div>
       </div>
     </section>
 
     <section class="card span-4 dash stale" aria-labelledby="h-sends" id="panel-sends">
-      <div class="card-head"><h2 id="h-sends">Enviando agora</h2><span class="sub">com digitação simulada</span></div>
+      <div class="card-head"><h2 id="h-sends" data-i18n="sends.title"></h2><span class="sub" data-i18n="sends.sub"></span></div>
       <div class="card-body">
         <div class="queue has-data" id="sends"></div>
-        <div class="empty"><p>Nada saindo agora.</p><p class="muted-note">Envio confirmado aparece aqui bolha a bolha, e dá para cancelar até a última sair.</p></div>
+        <div class="empty"><p data-i18n="sends.empty"></p><p class="muted-note" data-i18n="sends.emptyNote"></p></div>
       </div>
     </section>
 
     <section class="card span-4 dash stale" aria-labelledby="h-live" id="panel-live">
-      <div class="card-head"><h2 id="h-live">Ao vivo</h2><span class="sub" id="live-sub">mensagens chegando</span></div>
+      <div class="card-head"><h2 id="h-live" data-i18n="feed.title"></h2><span class="sub" id="live-sub" data-i18n="feed.sub"></span></div>
       <div class="card-body">
         <ul class="feed has-data" id="feed" aria-live="polite" aria-relevant="additions"></ul>
-        <div class="empty"><p>Silêncio por aqui.</p><p class="muted-note">Mensagens novas aparecem assim que chegam, pelo stream <span class="mono">/events</span>.</p></div>
+        <div class="empty"><p data-i18n="feed.empty"></p><p class="muted-note" data-i18n="feed.emptyNote"></p></div>
       </div>
     </section>
 
     <!-- Indicadores -->
-    <section class="kpis dash stale" aria-label="Indicadores da janela" id="kpis"></section>
+    <section class="kpis dash stale" data-i18n-attr="aria-label:kpi.aria" id="kpis"></section>
 
     <!-- Atividade -->
     <section class="card span-12 dash stale" aria-labelledby="h-time" id="panel-chart">
       <div class="card-head">
-        <h2 id="h-time">Atividade</h2><span class="sub" id="chart-sub">últimas 24h, por hora</span>
+        <h2 id="h-time" data-i18n="chart.title"></h2><span class="sub" id="chart-sub"></span>
         <div class="end legend">
-          <span><i class="lg-calls"></i>chamadas</span>
-          <span><i class="lg-err"></i>com erro</span>
-          <span><i class="lg-send"></i>envios</span>
-          <span id="legend-limit"><i class="lg-limit"></i>limite por hora</span>
+          <span data-i18n="chart.calls"><i class="lg-calls"></i></span>
+          <span data-i18n="chart.errors"><i class="lg-err"></i></span>
+          <span data-i18n="chart.sends"><i class="lg-send"></i></span>
+          <span id="legend-limit" data-i18n="chart.limit"><i class="lg-limit"></i></span>
         </div>
       </div>
       <div class="card-body">
         <div class="chart has-data" id="chart"></div>
-        <div class="empty"><p>Nenhuma atividade nesta janela.</p><p class="muted-note">Plugue o MCP no seu agente: <span class="mono">whats-bridge setup</span></p></div>
+        <div class="empty"><p data-i18n="chart.empty"></p><p class="muted-note" data-i18n="chart.emptyNote"></p></div>
       </div>
     </section>
 
     <!-- Agentes e tools -->
     <section class="card span-5 dash stale" aria-labelledby="h-agents" id="panel-agents">
-      <div class="card-head"><h2 id="h-agents">Agentes</h2><span class="sub">o painel não entra na conta</span></div>
+      <div class="card-head"><h2 id="h-agents" data-i18n="agents.title"></h2><span class="sub" data-i18n="agents.sub"></span></div>
       <div class="card-body">
         <div class="agents has-data" id="agents"></div>
-        <div class="empty"><p>Nenhum agente chamou o whats-bridge nesta janela.</p></div>
+        <div class="empty"><p data-i18n="agents.empty"></p></div>
       </div>
     </section>
 
     <section class="card span-7 dash stale" aria-labelledby="h-tools" id="panel-tools">
-      <div class="card-head"><h2 id="h-tools">Tools</h2><span class="sub">chamadas, erros e p95</span></div>
+      <div class="card-head"><h2 id="h-tools">Tools</h2><span class="sub" data-i18n="tools.sub"></span></div>
       <div class="card-body">
         <div class="table-scroll has-data">
-          <table id="tools"><thead><tr><th scope="col">tool</th><th scope="col">uso</th><th scope="col" class="r">calls</th><th scope="col" class="r">erros</th><th scope="col" class="r">p95</th></tr></thead><tbody></tbody></table>
+          <table id="tools"><thead><tr><th scope="col">tool</th><th scope="col" data-i18n="tools.usage"></th><th scope="col" class="r" data-i18n="tools.calls"></th><th scope="col" class="r" data-i18n="tools.errors"></th><th scope="col" class="r">p95</th></tr></thead><tbody></tbody></table>
         </div>
-        <div class="empty"><p>Nenhuma tool chamada nesta janela.</p></div>
+        <div class="empty"><p data-i18n="tools.empty"></p></div>
       </div>
     </section>
 
     <!-- Auditoria e chamadas -->
     <section class="card span-5 dash stale" aria-labelledby="h-audit" id="panel-audit">
-      <div class="card-head"><h2 id="h-audit">Auditoria</h2><span class="sub">envios, bloqueios e sessão</span><button class="link end" id="audit-more" aria-expanded="false">ver mais</button></div>
+      <div class="card-head"><h2 id="h-audit" data-i18n="audit.title"></h2><span class="sub" data-i18n="audit.sub"></span><button class="link end" id="audit-more" aria-expanded="false" data-i18n="audit.more"></button></div>
       <div class="card-body">
         <ul class="audit has-data" id="audit"></ul>
-        <div class="empty"><p>Nenhum evento ainda.</p><p class="muted-note">Envios, bloqueios e pareamentos aparecem aqui conforme acontecem.</p></div>
+        <div class="empty"><p data-i18n="audit.empty"></p><p class="muted-note" data-i18n="audit.emptyNote"></p></div>
       </div>
     </section>
 
     <section class="card span-7 dash stale" aria-labelledby="h-calls" id="panel-calls">
-      <div class="card-head"><h2 id="h-calls">Chamadas recentes</h2><span class="sub" id="calls-sub">clique num erro para ver o detalhe</span><button class="chip toggle end" id="calls-errors" aria-pressed="false">só erros</button><button class="link" id="calls-more" aria-expanded="false">ver as 100</button></div>
+      <div class="card-head"><h2 id="h-calls" data-i18n="calls.title"></h2><span class="sub" id="calls-sub" data-i18n="calls.sub"></span><button class="chip toggle end" id="calls-errors" aria-pressed="false" data-i18n="calls.errorsOnly"></button><button class="link" id="calls-more" aria-expanded="false" data-i18n="calls.more"></button></div>
       <div class="card-body">
         <div class="table-scroll has-data">
-          <table id="calls"><thead><tr><th scope="col">hora</th><th scope="col">agente</th><th scope="col">tool</th><th scope="col" class="r">duração</th><th scope="col">status</th></tr></thead><tbody></tbody></table>
+          <table id="calls"><thead><tr><th scope="col" data-i18n="calls.time"></th><th scope="col" data-i18n="calls.agent"></th><th scope="col">tool</th><th scope="col" class="r" data-i18n="calls.duration"></th><th scope="col">status</th></tr></thead><tbody></tbody></table>
         </div>
-        <div class="empty"><p id="calls-empty">Nenhuma chamada registrada.</p></div>
+        <div class="empty"><p id="calls-empty" data-i18n="calls.empty"></p></div>
       </div>
     </section>
 
     <!-- Saúde -->
     <section class="card span-12 dash stale" aria-labelledby="h-health" id="panel-health">
-      <div class="card-head"><h2 id="h-health">Saúde da instalação</h2><span class="sub">o que antes só aparecia no terminal</span></div>
+      <div class="card-head"><h2 id="h-health" data-i18n="health.title"></h2><span class="sub" data-i18n="health.sub"></span></div>
       <div class="health" id="health"></div>
     </section>
   </main>
 
   <footer>
-    <span>whats-bridge · dados locais, sem telemetria</span>
+    <span data-i18n="footer.note"></span>
     <span class="mono" id="footer-version"></span>
-    <span id="mock-badge" class="chip warn hidden">modo mock</span>
+    <span id="mock-badge" class="chip warn hidden" data-i18n="footer.mock"></span>
   </footer>
 </div>
 
 <!-- Busca -->
 <div class="palette-backdrop" id="palette" aria-hidden="true">
-  <div class="palette" role="dialog" aria-modal="true" aria-label="Buscar mensagens">
+  <div class="palette" role="dialog" aria-modal="true" data-i18n-attr="aria-label:search.aria">
     <label class="palette-input"><svg class="ic"><use href="#i-search"/></svg>
-      <span class="sr-only">Buscar</span>
-      <input id="q" placeholder="Buscar em todas as conversas e transcrições" autocomplete="off">
+      <span class="sr-only" data-i18n="search.label"></span>
+      <input id="q" data-i18n-attr="placeholder:search.placeholder" autocomplete="off">
       <span class="kbd">esc</span>
     </label>
-    <ul class="results" id="results" role="listbox" aria-label="Resultados"></ul>
-    <div class="palette-foot"><span>↑↓ navegar</span><span>esc fecha</span><span>ignora acentos · <span class="mono">termo*</span> busca prefixo · áudio só depois de transcrito</span></div>
+    <ul class="results" id="results" role="listbox" data-i18n-attr="aria-label:search.results"></ul>
+    <div class="palette-foot"><span data-i18n="search.navigate"></span><span data-i18n="search.close"></span><span data-i18n="search.tips"></span></div>
   </div>
 </div>
 
 <dialog id="confirm-repair">
-  <h3>Parear de novo?</h3>
-  <p>Este aparelho sai de <b>Aparelhos conectados</b> no celular, a sessão é descartada e um QR novo aparece aqui.</p>
-  <p>Vale a pena para importar o histórico recente. Enquanto você não escanear, nenhum agente lê ou envia.</p>
-  <div class="actions"><button class="btn" id="repair-cancel">Cancelar</button><button class="btn primary" id="repair-ok">Descartar sessão e gerar QR</button></div>
+  <h3 data-i18n="repair.title"></h3>
+  <p data-i18n="repair.p1"></p>
+  <p data-i18n="repair.p2"></p>
+  <div class="actions"><button class="btn" id="repair-cancel" data-i18n="repair.cancel"></button><button class="btn primary" id="repair-ok" data-i18n="repair.ok"></button></div>
 </dialog>
 
 <dialog id="logs-dialog">
-  <h3>Logs do daemon</h3>
-  <p>O painel não lê arquivos do disco. No terminal, na pasta do whats-bridge:</p>
+  <h3 data-i18n="logs.title"></h3>
+  <p data-i18n="logs.p1"></p>
   <p><code id="logs-cmd">whats-bridge logs</code></p>
-  <p class="muted-note">Para seguir uma chamada específica, use o traceId do detalhe em "Chamadas recentes".</p>
-  <div class="actions"><button class="btn" id="logs-copy"><svg class="ic"><use href="#i-copy"/></svg>Copiar comando</button><button class="btn primary" id="logs-close">Fechar</button></div>
+  <p class="muted-note" data-i18n="logs.note"></p>
+  <div class="actions"><button class="btn" id="logs-copy" data-i18n="logs.copy"><svg class="ic"><use href="#i-copy"/></svg></button><button class="btn primary" id="logs-close" data-i18n="logs.close"></button></div>
 </dialog>
 
 <div class="toast" id="toast" role="status"></div>
 
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

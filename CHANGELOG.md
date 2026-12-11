@@ -21,5 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI with setup, lifecycle, doctor, launchd and systemd services, and an importer for
   data from an earlier Node.js bridge built on Baileys.
 - Docker image and compose file.
+- Dashboard in English and Brazilian Portuguese, chosen by the browser language.
 
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main

@@ -27,12 +27,18 @@
   var qs = new URLSearchParams(location.search);
   var MOCK = qs.has('mock') ? (qs.get('mock') || '1') : null;
 
-  var WINDOW_TEXT = {
-    3600000: { range: 'última hora', bucket: 'a cada 5 min', vs: 'vs hora anterior' },
-    86400000: { range: 'últimas 24h', bucket: 'por hora', vs: 'vs 24h anteriores' },
-    604800000: { range: 'últimos 7 dias', bucket: 'por dia', vs: 'vs semana anterior' },
-    2592000000: { range: 'últimos 30 dias', bucket: 'por dia', vs: 'vs 30 dias anteriores' }
-  };
+  // Strings and locale come from i18n.js, loaded before this file.
+  var t = window.WA_I18N.t;
+  var tn = window.WA_I18N.tn;
+  var LOCALE = window.WA_I18N.locale;
+
+  var WINDOWS = { 3600000: true, 86400000: true, 604800000: true, 2592000000: true };
+
+  /** The range, bucket and comparison texts of the selected time window. */
+  function windowText() {
+    var w = WINDOWS[state.windowMs] ? state.windowMs : 86400000;
+    return { range: t('window.' + w + '.range'), bucket: t('window.' + w + '.bucket'), vs: t('window.' + w + '.vs') };
+  }
 
   var state = {
     windowMs: 86400000,
@@ -82,12 +88,17 @@
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
-  function fmtInt(n) { return Number(n || 0).toLocaleString('pt-BR'); }
+  function fmtInt(n) { return Number(n || 0).toLocaleString(LOCALE); }
+
+  /** One decimal place, with the decimal separator of the locale. */
+  function fmtDec(v) {
+    return v.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
+  }
 
   function fmtMs(ms) {
     if (ms == null || isNaN(ms)) return '-';
     if (ms < 1000) return Math.round(ms) + 'ms';
-    return (ms / 1000).toFixed(1).replace('.', ',') + 's';
+    return fmtDec(ms / 1000) + 's';
   }
 
   function fmtBytes(b) {
@@ -95,35 +106,34 @@
     var units = ['B', 'KB', 'MB', 'GB', 'TB'];
     var i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
     var v = b / Math.pow(1024, i);
-    return (v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1).replace('.', ',')) + ' ' + units[i];
+    return (v >= 100 || i === 0 ? Math.round(v) : fmtDec(v)) + ' ' + units[i];
   }
 
   function pct(part, total) {
     if (!total) return '0%';
     var v = part / total * 100;
-    return (v >= 10 || v === 0 ? Math.round(v) : v.toFixed(1).replace('.', ',')) + '%';
+    return (v >= 10 || v === 0 ? Math.round(v) : fmtDec(v)) + '%';
   }
 
   function relTime(ts) {
     if (!ts) return '-';
     var s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (s < 10) return 'agora';
-    if (s < 60) return 'há ' + s + 's';
+    if (s < 10) return t('time.now');
+    if (s < 60) return t('time.seconds', { n: s });
     var m = Math.floor(s / 60);
-    if (m < 60) return 'há ' + m + ' min';
+    if (m < 60) return t('time.minutes', { n: m });
     var h = Math.floor(m / 60);
-    if (h < 24) return 'há ' + h + 'h';
-    var d = Math.floor(h / 24);
-    return 'há ' + d + (d === 1 ? ' dia' : ' dias');
+    if (h < 24) return t('time.hours', { n: h });
+    return tn('time.days', Math.floor(h / 24));
   }
 
   function fmtClock(ts) {
-    return new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return new Date(ts).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
 
   function fmtDayTime(ts) {
     if (!ts) return '-';
-    return new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return new Date(ts).toLocaleString(LOCALE, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
   function fmtUptime(since) {
@@ -131,7 +141,7 @@
     if (m < 60) return m + ' min';
     var h = Math.floor(m / 60);
     if (h < 48) return h + 'h' + String(m % 60).padStart(2, '0');
-    return Math.floor(h / 24) + ' dias';
+    return tn('days', Math.floor(h / 24));
   }
 
   function mmss(ms) {
@@ -170,19 +180,19 @@
 
   var toastTimer;
   function toast(msg) {
-    var t = $('toast');
-    t.textContent = msg;
-    t.classList.add('on');
+    var box = $('toast');
+    box.textContent = msg;
+    box.classList.add('on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove('on'); }, 3200);
+    toastTimer = setTimeout(function () { box.classList.remove('on'); }, 3200);
   }
 
   function copyText(text, okMsg) {
     var done = function () { toast(okMsg); };
     if (navigator.clipboard && window.isSecureContext !== false) {
-      navigator.clipboard.writeText(text).then(done, function () { toast('Copie à mão: ' + text); });
+      navigator.clipboard.writeText(text).then(done, function () { toast(t('copy.manual', { text: text })); });
     } else {
-      toast('Copie à mão: ' + text);
+      toast(t('copy.manual', { text: text }));
     }
   }
 
@@ -284,7 +294,7 @@
       var switcherOn = id === 'brand-account' && !$('account-switch').classList.contains('hidden');
       node.classList.toggle('hidden', !label || switcherOn);
     });
-    document.title = label ? label + ' · whats-bridge' : 'whats-bridge · painel';
+    document.title = label ? t('title.account', { label: label }) : t('title');
     if (account.tokenPath) $('auth-token-path').textContent = tildify(account.tokenPath);
     setFavicon(color || '#6fd3ff', label);
   }
@@ -323,12 +333,12 @@
    * daemon dela: nenhum token passa de uma conta para a outra, cada origem pede o seu.
    */
   var INSTANCE_STATE = {
-    open: ['Conectado', 'var(--ok)'],
-    pairing: ['Aguardando pareamento', 'var(--warn)'],
-    connecting: ['Conectando', 'var(--warn)'],
-    close: ['Desconectado', 'var(--err)'],
-    offline: ['Fora do ar', 'var(--err)'],
-    unknown: ['Desconhecido', 'var(--text-3)']
+    open: 'var(--ok)',
+    pairing: 'var(--warn)',
+    connecting: 'var(--warn)',
+    close: 'var(--err)',
+    offline: 'var(--err)',
+    unknown: 'var(--text-3)'
   };
   var HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -368,7 +378,7 @@
     $('brand-account').classList.toggle('hidden', on || !$('brand-account').textContent);
     if (!on) return;
 
-    $('account-btn-label').textContent = self.label || 'porta ' + self.port;
+    $('account-btn-label').textContent = self.label || t('account.port', { port: self.port });
     clear(menu);
     list.forEach(function (inst) {
       var href = instanceHref(inst, self);
@@ -381,10 +391,11 @@
       var dot = el('span', 'dot');
       if (inst.color && HEX_COLOR.test(inst.color)) dot.style.setProperty('--dot', inst.color);
       item.appendChild(dot);
-      item.appendChild(el('span', 'name', inst.label || 'porta ' + inst.port));
-      var st = INSTANCE_STATE[inst.state] || INSTANCE_STATE.unknown;
-      var meta = el('span', 'meta', inst.self || href ? st[0] : st[0] + ' · sem endereço para esta origem');
-      meta.style.setProperty('--state', st[1]);
+      item.appendChild(el('span', 'name', inst.label || t('account.port', { port: inst.port })));
+      var known = INSTANCE_STATE[inst.state] ? inst.state : 'unknown';
+      var stateName = t('session.' + known);
+      var meta = el('span', 'meta', inst.self || href ? stateName : t('account.noAddress', { state: stateName }));
+      meta.style.setProperty('--state', INSTANCE_STATE[known]);
       item.appendChild(meta);
       if (inst.self) item.appendChild(icon('i-check', 'tick'));
       menu.appendChild(item);
@@ -470,11 +481,11 @@
       startEvents();
     }).catch(function (err) {
       if (err && err.code === 'UNAUTHORIZED') {
-        showAuthScreen('Token inválido ou expirado. Cole o token atual.');
+        showAuthScreen(t('auth.invalid'));
         return;
       }
       if (err && err.http) {
-        toast('O daemon respondeu com erro: ' + err.message);
+        toast(t('daemon.error', { msg: err.message }));
         return;
       }
       setOffline(true, err);
@@ -503,9 +514,11 @@
   function setOffline(off, err) {
     state.offline = off;
     if (off) {
-      $('banner-text').textContent = 'Sem resposta em ' + DEFAULT_BASE.replace(/^https?:\/\//, '') +
-        (state.lastUpdated ? '. Mostrando os dados de ' + fmtClock(state.lastUpdated) + '.' : '.');
-      $('state-name').textContent = 'Daemon fora do ar';
+      var host = DEFAULT_BASE.replace(/^https?:\/\//, '');
+      $('banner-text').textContent = state.lastUpdated
+        ? t('banner.stale', { host: host, time: fmtClock(state.lastUpdated) })
+        : t('banner.noAnswer', { host: host });
+      $('state-name').textContent = t('daemon.down');
       $('hero').style.setProperty('--state-color', 'var(--err)');
       stopEvents();
     }
@@ -539,18 +552,18 @@
   // ------------------------------------------------------------------ sessão
 
   var SESSION = {
-    open: ['Conectado', 'var(--ok)'],
-    pairing: ['Aguardando pareamento', 'var(--warn)'],
-    connecting: ['Conectando', 'var(--warn)'],
-    close: ['Desconectado', 'var(--err)']
+    open: 'var(--ok)',
+    pairing: 'var(--warn)',
+    connecting: 'var(--warn)',
+    close: 'var(--err)'
   };
 
   function renderHero(session, gate, summary) {
     session = session || {};
     gate = gate || { drafts: [], sends: [] };
-    var def = SESSION[session.state] || ['Sem dados', 'var(--text-3)'];
-    $('state-name').textContent = def[0];
-    $('hero').style.setProperty('--state-color', def[1]);
+    var known = !!SESSION[session.state];
+    $('state-name').textContent = known ? t('session.' + session.state) : t('session.none');
+    $('hero').style.setProperty('--state-color', known ? SESSION[session.state] : 'var(--text-3)');
 
     var who = $('who');
     clear(who);
@@ -558,9 +571,9 @@
       if (session.me.name) who.appendChild(document.createTextNode(session.me.name + ' · '));
       who.appendChild(el('span', 'num', maskPhone(session.me.jid)));
     }
-    $('since').textContent = session.since
-      ? 'desde ' + fmtDayTime(session.since) + (session.state === 'open' ? ' · ' + fmtUptime(session.since) + ' no ar' : '')
-      : '';
+    $('since').textContent = !session.since ? '' : (session.state === 'open'
+      ? t('session.sinceUp', { when: fmtDayTime(session.since), uptime: fmtUptime(session.since) })
+      : t('session.since', { when: fmtDayTime(session.since) }));
     var errBox = $('session-error');
     var showErr = session.lastError && session.state !== 'open';
     errBox.textContent = showErr ? session.lastError : '';
@@ -578,20 +591,22 @@
     slots.classList.toggle('near', used >= Math.ceil(max * 0.8) && used < max);
     slots.classList.toggle('full', used >= max);
     $('sent-hint').textContent = used >= max
-      ? 'limite atingido: novos envios esperam a janela andar'
-      : (max - used) + ' livres · janela móvel de 1h';
+      ? t('gauge.sentFull')
+      : t('gauge.sentFree', { n: max - used });
 
     var quiet = gate.quietHours || { active: false, window: '' };
     var q = $('quiet');
-    q.textContent = quiet.active ? 'ativo' : 'inativo';
+    q.textContent = quiet.active ? t('gauge.quietOn') : t('gauge.quietOff');
     q.classList.toggle('on', !!quiet.active);
-    $('quiet-hint').textContent = (quiet.window ? quiet.window.replace('-', ' às ') + ' · ' : '') + 'nessa janela o envio exige urgent';
+    var span = (quiet.window || '').split('-');
+    $('quiet-hint').textContent = span.length === 2
+      ? t('gauge.quietWindow', { from: span[0], to: span[1] })
+      : t('gauge.quietHint');
 
     $('pending-count').textContent = String((gate.drafts || []).length);
     var blocked = (summary && summary.totals && summary.totals.blocked) || 0;
     var sends = (gate.sends || []).length;
-    $('gate-hint').textContent = sends + (sends === 1 ? ' envio' : ' envios') + ' em andamento · ' +
-      blocked + (blocked === 1 ? ' bloqueio' : ' bloqueios') + ' na janela';
+    $('gate-hint').textContent = t('gauge.gateHint', { sends: tn('gauge.sends', sends), blocked: tn('gauge.blocked', blocked) });
   }
 
   function renderPairing(session, status) {
@@ -603,17 +618,12 @@
       $('qr-image').src = qr;
     }
     var days = status && typeof status.historyDays === 'number' ? status.historyDays : 7;
-    $('history-days').textContent = days > 0 ? days + (days === 1 ? ' dia' : ' dias') : 'nenhum dia (histórico desligado)';
+    $('history-days').textContent = days > 0 ? tn('days', days) : t('pair.noDays');
   }
 
   // ------------------------------------------------------------------- gate
 
-  var WARNING_LABEL = {
-    NEVER_CONTACTED: ['nunca contatado', 'warn'],
-    QUIET_HOURS: ['horário de silêncio', 'warn'],
-    GROUP_CHAT: ['grupo', ''],
-    LARGE_TEXT: ['texto longo', '']
-  };
+  var WARNING_CLASS = { NEVER_CONTACTED: 'warn', QUIET_HOURS: 'warn', GROUP_CHAT: '', LARGE_TEXT: '' };
 
   function renderDrafts(gate) {
     var drafts = (gate && gate.drafts) || [];
@@ -626,12 +636,12 @@
       var top = el('div', 'item-top');
       top.appendChild(el('span', 'name', d.name || d.maskedNumber));
       if (d.name) top.appendChild(el('span', 'num', d.maskedNumber));
-      top.appendChild(el('span', 'end', d.agent || 'agente'));
+      top.appendChild(el('span', 'end', d.agent || t('drafts.agent')));
       it.appendChild(top);
       (d.bubbles || []).forEach(function (b) { it.appendChild(el('div', 'bubble', b)); });
       var chips = el('div', 'chips');
-      if (d.action === 'edit') chips.appendChild(el('span', 'chip', 'edita mensagem enviada'));
-      if (d.action === 'delete') chips.appendChild(el('span', 'chip warn', 'apaga para todos'));
+      if (d.action === 'edit') chips.appendChild(el('span', 'chip', t('drafts.edit')));
+      if (d.action === 'delete') chips.appendChild(el('span', 'chip warn', t('drafts.delete')));
       if (d.mediaPath) {
         var mc = el('span', 'chip');
         mc.appendChild(icon('i-file'));
@@ -639,10 +649,10 @@
         chips.appendChild(mc);
       }
       (d.warnings || []).forEach(function (w) {
-        var def = WARNING_LABEL[w] || [w, ''];
-        chips.appendChild(el('span', 'chip ' + def[1], def[0]));
+        var known = WARNING_CLASS[w] != null;
+        chips.appendChild(el('span', 'chip ' + (known ? WARNING_CLASS[w] : ''), known ? t('warning.' + w) : w));
       });
-      if (d.mentions) chips.appendChild(el('span', 'chip', 'menciona ' + d.mentions + (d.mentions === 1 ? ' pessoa' : ' pessoas')));
+      if (d.mentions) chips.appendChild(el('span', 'chip', tn('drafts.mentions', d.mentions)));
       if (chips.childNodes.length) it.appendChild(chips);
 
       var foot = el('div', 'item-foot');
@@ -652,15 +662,15 @@
       foot.appendChild(bar);
       var left = el('span', 'mono muted-note');
       foot.appendChild(left);
-      var discard = el('button', 'btn sm danger', 'Descartar');
+      var discard = el('button', 'btn sm danger', t('drafts.discard'));
       discard.addEventListener('click', function () {
         discard.disabled = true;
         apiFetch('/gate/drafts/' + encodeURIComponent(d.id) + '/discard', { method: 'POST' }).then(function () {
-          toast('Rascunho descartado. Se o agente tentar confirmar, recebe DRAFT_NOT_FOUND.');
+          toast(t('drafts.discarded'));
           refreshAll();
         }, function (err) {
           discard.disabled = false;
-          toast(err.code === 'DRAFT_NOT_FOUND' ? 'Esse rascunho já tinha expirado ou sido usado.' : 'Não deu para descartar: ' + err.message);
+          toast(err.code === 'DRAFT_NOT_FOUND' ? t('drafts.gone') : t('drafts.discardFailed', { msg: err.message }));
           refreshAll();
         });
       });
@@ -670,7 +680,7 @@
       it.dataset.ttl = String(ttl);
       box.appendChild(it);
     });
-    if (drafts.length) box.appendChild(el('p', 'muted-note', 'Aprovar continua sendo no agente; aqui você só descarta.'));
+    if (drafts.length) box.appendChild(el('p', 'muted-note', t('drafts.footnote')));
     updateCountdowns();
   }
 
@@ -682,11 +692,11 @@
       var bar = it.querySelector('.bar');
       bar.firstChild.style.width = Math.max(0, Math.min(100, left / ttl * 100)) + '%';
       bar.classList.toggle('warn', left < 60000);
-      it.querySelector('.item-foot .mono').textContent = left > 0 ? 'expira em ' + mmss(left) : 'expirado';
+      it.querySelector('.item-foot .mono').textContent = left > 0 ? t('drafts.expiresIn', { time: mmss(left) }) : t('drafts.expired');
     });
   }
 
-  var STAGE_LABEL = { queued: 'na fila', reading: 'lendo a conversa', typing: 'digitando', sending: 'enviando' };
+  var STAGES = { queued: true, reading: true, typing: true, sending: true };
 
   function renderSends(gate) {
     var sends = (gate && gate.sends) || [];
@@ -697,7 +707,7 @@
       var it = el('div', 'item');
       var top = el('div', 'item-top');
       top.appendChild(el('span', 'name', chatLabel(s.chatJid, s.name)));
-      top.appendChild(el('span', 'end', s.agent || 'agente'));
+      top.appendChild(el('span', 'end', s.agent || t('drafts.agent')));
       it.appendChild(top);
       var foot = el('div', 'item-foot');
       var dots = el('div', 'dots');
@@ -707,16 +717,16 @@
         dots.appendChild(el('i', cls));
       }
       foot.appendChild(dots);
-      foot.appendChild(el('span', 'muted-note', s.bubblesSent + ' de ' + total + (total === 1 ? ' bolha' : ' bolhas') + ' · ' + (STAGE_LABEL[s.stage] || s.stage)));
-      var cancel = el('button', 'btn sm danger', 'Cancelar');
+      foot.appendChild(el('span', 'muted-note', tn('sends.progress', total, { sent: s.bubblesSent, stage: STAGES[s.stage] ? t('stage.' + s.stage) : s.stage })));
+      var cancel = el('button', 'btn sm danger', t('sends.cancel'));
       cancel.addEventListener('click', function () {
         cancel.disabled = true;
         apiFetch('/send/cancel', { method: 'POST', body: { sendId: s.sendId } }).then(function (res) {
-          toast(res && res.cancelled ? 'Cancelado antes da próxima bolha.' : 'Esse envio já tinha terminado.');
+          toast(res && res.cancelled ? t('sends.cancelled') : t('sends.finished'));
           refreshAll();
         }, function (err) {
           cancel.disabled = false;
-          toast('Não deu para cancelar: ' + err.message);
+          toast(t('sends.cancelFailed', { msg: err.message }));
         });
       });
       foot.appendChild(cancel);
@@ -746,7 +756,7 @@
       signal: ctl.signal
     }).then(function (res) {
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-      $('live-sub').textContent = 'mensagens chegando';
+      $('live-sub').textContent = t('feed.sub');
       var reader = res.body.getReader();
       var decoder = new TextDecoder();
       var buf = '';
@@ -764,7 +774,7 @@
     }).catch(function () {
       if (ctl.signal.aborted) return;
       state.eventsCtl = null;
-      $('live-sub').textContent = 'reconectando ao stream...';
+      $('live-sub').textContent = t('feed.reconnecting');
       clearTimeout(state.eventsRetry);
       state.eventsRetry = setTimeout(startEvents, 5000);
     });
@@ -798,13 +808,7 @@
     renderFeed();
   }
 
-  var MEDIA_PREVIEW = {
-    audio: ['i-mic', 'áudio'],
-    image: ['i-image', 'imagem'],
-    video: ['i-media', 'vídeo'],
-    document: ['i-file', 'documento'],
-    sticker: ['i-image', 'figurinha']
-  };
+  var MEDIA_ICON = { audio: 'i-mic', image: 'i-image', video: 'i-media', document: 'i-file', sticker: 'i-image' };
 
   function renderFeed() {
     var ul = $('feed');
@@ -822,15 +826,15 @@
       if (isGroup(m.chatJid) && m.senderName) l1.appendChild(el('span', 'sender', m.senderName));
       meta.appendChild(l1);
       var pv = el('div', 'preview');
-      var media = MEDIA_PREVIEW[m.type];
-      if (media) pv.appendChild(icon(media[0]));
-      var text = media ? (m.caption || media[1]) : (m.text || '[' + m.type + ']');
+      var mediaIcon = MEDIA_ICON[m.type];
+      if (mediaIcon) pv.appendChild(icon(mediaIcon));
+      var text = mediaIcon ? (m.caption || t('media.' + m.type)) : (m.text || '[' + m.type + ']');
       pv.appendChild(el('span', '', text));
       meta.appendChild(pv);
       li.appendChild(meta);
-      var t = el('time', '', relTime(m.ts));
-      t.dataset.ts = String(m.ts);
-      li.appendChild(t);
+      var when = el('time', '', relTime(m.ts));
+      when.dataset.ts = String(m.ts);
+      li.appendChild(when);
       ul.appendChild(li);
     });
   }
@@ -852,7 +856,7 @@
   }
 
   function delta(cur, prev) {
-    var vs = (WINDOW_TEXT[state.windowMs] || {}).vs || '';
+    var vs = windowText().vs;
     if (!cur && !prev) return null;
     if (!prev) return { text: '+' + fmtInt(cur) + ' ' + vs, dir: 'up' };
     var p = Math.round((cur - prev) / prev * 100);
@@ -861,20 +865,20 @@
 
   function renderKpis(summary) {
     summary = summary || {};
-    var t = summary.totals || {};
+    var tot = summary.totals || {};
     var p = summary.previousTotals || {};
     var tl = summary.timeline || [];
     var series = function (k) { return tl.map(function (b) { return b[k] || 0; }); };
     var defs = [
-      { label: 'Chamadas dos agentes', value: t.calls, series: series('calls'), delta: delta(t.calls || 0, p.calls || 0) },
-      t.errors
-        ? { label: 'Erros', value: t.errors, series: series('errors'), alarm: true, note: pct(t.errors, t.calls) + ' das chamadas', onOpen: showErrorCalls }
-        : { label: 'Erros', value: 0, series: [], calm: 'nenhum erro' },
-      { label: 'Envios', value: t.sends, series: series('sends'), delta: delta(t.sends || 0, p.sends || 0) },
-      t.blocked
-        ? { label: 'Bloqueios', value: t.blocked, series: [], note: 'o gate barrou envio para destino bloqueado' }
-        : { label: 'Bloqueios', value: 0, series: [], calm: 'nenhum' },
-      { label: 'Mídias processadas', value: t.mediaProcessed, series: [], note: fmtInt(t.messagesRead) + ' leituras de conversa' }
+      { label: t('kpi.calls'), value: tot.calls, series: series('calls'), delta: delta(tot.calls || 0, p.calls || 0) },
+      tot.errors
+        ? { label: t('kpi.errors'), value: tot.errors, series: series('errors'), alarm: true, note: t('kpi.errorsShare', { pct: pct(tot.errors, tot.calls) }), onOpen: showErrorCalls }
+        : { label: t('kpi.errors'), value: 0, series: [], calm: t('kpi.errorsNone') },
+      { label: t('kpi.sends'), value: tot.sends, series: series('sends'), delta: delta(tot.sends || 0, p.sends || 0) },
+      tot.blocked
+        ? { label: t('kpi.blocked'), value: tot.blocked, series: [], note: t('kpi.blockedNote') }
+        : { label: t('kpi.blocked'), value: 0, series: [], calm: t('kpi.blockedNone') },
+      { label: t('kpi.media'), value: tot.mediaProcessed, series: [], note: t('kpi.reads', { n: fmtInt(tot.messagesRead) }) }
     ];
     var box = $('kpis');
     clear(box);
@@ -897,7 +901,7 @@
         c.classList.add('clickable');
         c.tabIndex = 0;
         c.setAttribute('role', 'button');
-        c.setAttribute('aria-label', 'Ver as chamadas com erro');
+        c.setAttribute('aria-label', t('kpi.errorsOpen'));
         c.addEventListener('click', k.onOpen);
         c.addEventListener('keydown', function (ev) {
           if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); k.onOpen(); }
@@ -916,17 +920,17 @@
 
   function bucketLabel(ts) {
     var d = new Date(ts);
-    if (state.windowMs <= 3600000) return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    if (state.windowMs <= 3600000) return d.toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
     if (state.windowMs <= 86400000) return String(d.getHours()).padStart(2, '0') + 'h';
-    return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    return d.toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit' });
   }
 
   function renderChart(summary, gate) {
     var tl = (summary && summary.timeline) || [];
     var box = $('chart');
     clear(box);
-    var text = WINDOW_TEXT[state.windowMs] || WINDOW_TEXT[86400000];
-    $('chart-sub').textContent = text.range + ', ' + text.bucket;
+    var text = windowText();
+    $('chart-sub').textContent = t('chart.sub', text);
     var active = tl.some(function (b) { return b.calls || b.sends; });
     setEmpty('panel-chart', !active);
     if (!active) return;
@@ -937,7 +941,7 @@
 
     var W = 1000, top = 10, h1 = 150, gap = 28, h2 = 60, axisH = 22;
     var H = top + h1 + gap + h2 + axisH;
-    var s = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Chamadas e envios ' + text.bucket + ' em ' + text.range });
+    var s = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': t('chart.aria', text) });
     var maxC = Math.max.apply(null, tl.map(function (b) { return b.calls; }).concat([1]));
     var step = maxC <= 10 ? 5 : maxC <= 50 ? 10 : maxC <= 200 ? 50 : Math.pow(10, Math.floor(Math.log10(maxC)));
     var ceilC = Math.ceil(maxC / step) * step;
@@ -956,7 +960,7 @@
     zero.textContent = '0';
     s.appendChild(zero);
     var lbl2 = svgEl('text', { class: 'axis', x: 44, y: top + h1 + 18 });
-    lbl2.textContent = 'ENVIOS';
+    lbl2.textContent = t('chart.sendsAxis');
     s.appendChild(lbl2);
     if (hourly) {
       var limY = y2base - limit / maxS * h2;
@@ -993,7 +997,7 @@
       g.addEventListener('mousemove', function (ev) {
         clear(tip);
         tip.appendChild(el('div', 'micro', bucketLabel(b.bucketTs)));
-        [['chamadas', fmtInt(b.calls)], ['com erro', fmtInt(b.errors || 0)], ['envios', fmtInt(b.sends) + (hourly ? ' de ' + limit : '')]].forEach(function (r) {
+        [[t('chart.calls'), fmtInt(b.calls)], [t('chart.errors'), fmtInt(b.errors || 0)], [t('chart.sends'), hourly ? t('chart.sendsOf', { n: fmtInt(b.sends), limit: limit }) : fmtInt(b.sends)]].forEach(function (r) {
           var row = el('div', 'row');
           row.appendChild(el('span', '', r[0]));
           row.appendChild(el('b', '', r[1]));
@@ -1027,10 +1031,10 @@
       var recent = a.lastCallAt && Date.now() - a.lastCallAt < 10 * 60000;
       nm.appendChild(el('span', 'st' + (recent ? ' active' : '')));
       nm.appendChild(el('span', '', a.agent));
-      if (a.lastCallAt) nm.appendChild(el('span', 'seen', 'visto ' + relTime(a.lastCallAt)));
+      if (a.lastCallAt) nm.appendChild(el('span', 'seen', t('agents.seen', { when: relTime(a.lastCallAt) })));
       row.appendChild(nm);
       var st = el('div', 'stats');
-      [['calls', fmtInt(a.calls)], ['erros', pct(a.errors, a.calls)], ['envios', fmtInt(a.sends)], ['p95', fmtMs(a.p95Ms)]].forEach(function (pair) {
+      [[t('agents.calls'), fmtInt(a.calls)], [t('agents.errors'), pct(a.errors, a.calls)], [t('agents.sends'), fmtInt(a.sends)], ['p95', fmtMs(a.p95Ms)]].forEach(function (pair) {
         var sp = el('span', '', pair[0] + ' ');
         sp.appendChild(el('b', '', pair[1]));
         st.appendChild(sp);
@@ -1050,22 +1054,22 @@
     var tb = document.querySelector('#tools tbody');
     clear(tb);
     setEmpty('panel-tools', tools.length === 0);
-    var max = Math.max.apply(null, tools.map(function (t) { return t.calls; }).concat([1]));
-    tools.forEach(function (t) {
+    var max = Math.max.apply(null, tools.map(function (tool) { return tool.calls; }).concat([1]));
+    tools.forEach(function (tool) {
       var tr = el('tr');
-      tr.appendChild(el('td', 'mono', t.tool));
+      tr.appendChild(el('td', 'mono', tool.tool));
       var td = el('td');
       var sh = el('div', 'share');
       var bar = el('div', 'bar');
       var f = el('i');
-      f.style.width = (t.calls / max * 100) + '%';
+      f.style.width = (tool.calls / max * 100) + '%';
       bar.appendChild(f);
       sh.appendChild(bar);
       td.appendChild(sh);
       tr.appendChild(td);
-      tr.appendChild(el('td', 'r num', fmtInt(t.calls)));
-      tr.appendChild(el('td', 'r num' + (t.errors ? ' err-num' : ''), fmtInt(t.errors)));
-      tr.appendChild(el('td', 'r num', fmtMs(t.p95Ms)));
+      tr.appendChild(el('td', 'r num', fmtInt(tool.calls)));
+      tr.appendChild(el('td', 'r num' + (tool.errors ? ' err-num' : ''), fmtInt(tool.errors)));
+      tr.appendChild(el('td', 'r num', fmtMs(tool.p95Ms)));
       tb.appendChild(tr);
     });
   }
@@ -1073,19 +1077,19 @@
   // -------------------------------------------------------------- auditoria
 
   var AUDIT = {
-    'draft.created': ['i-draft', '', 'rascunho criado'],
-    'draft.expired': ['i-draft', '', 'rascunho expirou'],
-    'send.confirmed': ['i-send', 'info', 'envio confirmado'],
-    'send.completed': ['i-check', 'ok', 'envio concluído'],
-    'send.cancelled': ['i-x', 'err', 'envio cancelado'],
-    'send.failed': ['i-x', 'err', 'envio falhou'],
-    'send.blocked': ['i-ban', 'block', 'envio bloqueado'],
-    'message.edited': ['i-draft', 'info', 'mensagem editada'],
-    'message.deleted': ['i-x', 'info', 'mensagem apagada para todos'],
-    'media.materialized': ['i-media', 'info', 'mídia processada'],
-    'session.paired': ['i-link', 'ok', 'sessão pareada'],
-    'session.lost': ['i-unlink', 'err', 'sessão perdida'],
-    'alias.set': ['i-tag', '', 'apelido definido']
+    'draft.created': ['i-draft', ''],
+    'draft.expired': ['i-draft', ''],
+    'send.confirmed': ['i-send', 'info'],
+    'send.completed': ['i-check', 'ok'],
+    'send.cancelled': ['i-x', 'err'],
+    'send.failed': ['i-x', 'err'],
+    'send.blocked': ['i-ban', 'block'],
+    'message.edited': ['i-draft', 'info'],
+    'message.deleted': ['i-x', 'info'],
+    'media.materialized': ['i-media', 'info'],
+    'session.paired': ['i-link', 'ok'],
+    'session.lost': ['i-unlink', 'err'],
+    'alias.set': ['i-tag', '']
   };
 
   function renderAudit(events) {
@@ -1093,9 +1097,9 @@
     clear(ul);
     setEmpty('panel-audit', !events.length);
     events.forEach(function (ev) {
-      var def = AUDIT[ev.action] || ['i-info', '', ev.action];
-      var label = def[2];
-      if (ev.action === 'send.cancelled' && ev.detail && ev.detail.stage === 'draft') label = 'rascunho descartado';
+      var def = AUDIT[ev.action] || ['i-info', ''];
+      var label = AUDIT[ev.action] ? t('audit.' + ev.action) : ev.action;
+      if (ev.action === 'send.cancelled' && ev.detail && ev.detail.stage === 'draft') label = t('audit.draft.discarded');
       var cls = ev.outcome === 'error' && def[1] !== 'block' ? 'err' : def[1];
       var li = el('li');
       var ico = el('span', 'ico ' + cls);
@@ -1103,7 +1107,9 @@
       li.appendChild(ico);
       var mid = el('div');
       mid.style.minWidth = '0';
-      mid.appendChild(el('div', 't1', label + (ev.outcome && ev.outcome !== 'ok' ? ' · ' + (ev.outcome === 'denied' ? 'negado' : 'erro') : '')));
+      mid.appendChild(el('div', 't1', ev.outcome && ev.outcome !== 'ok'
+        ? t('audit.outcome', { label: label, outcome: t(ev.outcome === 'denied' ? 'status.denied' : 'status.error') })
+        : label));
       var bits = [];
       if (ev.chatJid) bits.push(maskPhone(ev.chatJid));
       if (ev.detail && typeof ev.detail === 'object') {
@@ -1122,19 +1128,15 @@
 
   // ------------------------------------------------------- chamadas recentes
 
-  var STATUS_LABEL = { ok: 'ok', error: 'erro', denied: 'negado' };
+  var STATUSES = { ok: true, error: true, denied: true };
 
   function renderCalls(calls) {
     var tb = document.querySelector('#calls tbody');
     clear(tb);
     setEmpty('panel-calls', !calls.length);
-    var range = (WINDOW_TEXT[state.windowMs] || WINDOW_TEXT[86400000]).range;
-    $('calls-sub').textContent = state.callsErrorsOnly
-      ? 'só as com erro, ' + range + '. Clique numa para ver o detalhe'
-      : 'clique num erro para ver o detalhe';
-    $('calls-empty').textContent = state.callsErrorsOnly
-      ? 'Nenhuma chamada com erro na janela (' + range + ').'
-      : 'Nenhuma chamada registrada.';
+    var range = windowText().range;
+    $('calls-sub').textContent = state.callsErrorsOnly ? t('calls.subErrors', { range: range }) : t('calls.sub');
+    $('calls-empty').textContent = state.callsErrorsOnly ? t('calls.emptyErrors', { range: range }) : t('calls.empty');
     calls.forEach(function (c) {
       var hasDetail = !!c.error;
       var tr = el('tr', hasDetail ? 'expandable' : '');
@@ -1145,7 +1147,7 @@
       var st = el('td');
       var pill = el('span', 'pill ' + c.status);
       if (c.status === 'ok') pill.appendChild(icon('i-check'));
-      pill.appendChild(document.createTextNode(STATUS_LABEL[c.status] || c.status));
+      pill.appendChild(document.createTextNode(STATUSES[c.status] ? t('status.' + c.status) : c.status));
       st.appendChild(pill);
       if (hasDetail) st.appendChild(icon('i-chev', 'chev'));
       tr.appendChild(st);
@@ -1160,7 +1162,7 @@
       var td = el('td');
       td.colSpan = 5;
       var grid = el('div', 'detail-grid');
-      grid.appendChild(el('span', 'micro', 'erro'));
+      grid.appendChild(el('span', 'micro', t('calls.error')));
       var msg = el('span', 'mono', c.error);
       msg.style.gridColumn = 'span 2';
       grid.appendChild(msg);
@@ -1168,10 +1170,10 @@
       grid.appendChild(el('span', 'mono', c.traceId));
       var cp = el('button', 'btn sm');
       cp.appendChild(icon('i-copy'));
-      cp.appendChild(document.createTextNode('copiar busca no log'));
+      cp.appendChild(document.createTextNode(t('calls.copySearch')));
       cp.addEventListener('click', function (ev) {
         ev.stopPropagation();
-        copyText("jq 'select(.traceId == \"" + c.traceId + "\")' ~/.whats-bridge/logs/daemon.log", 'Comando copiado: cole no terminal.');
+        copyText("jq 'select(.traceId == \"" + c.traceId + "\")' ~/.whats-bridge/logs/daemon.log", t('calls.copied'));
       });
       grid.appendChild(cp);
       td.appendChild(grid);
@@ -1196,25 +1198,25 @@
     clear(box);
     if (!st || !st.version) return;
     var r = st.retention || {};
-    var days = function (n) { return n ? n + 'd' : 'nunca'; };
+    var days = function (n) { return n ? n + 'd' : t('health.never'); };
     var last = r.last;
     var lastText = last
-      ? relTime(last.at) + ' · ' + fmtInt(last.result.mediaFiles) + ' arquivos, ' + fmtInt(last.result.messages) + ' mensagens'
-      : 'ainda não rodou';
+      ? t('health.cleanupValue', { when: relTime(last.at), files: fmtInt(last.result.mediaFiles), messages: fmtInt(last.result.messages) })
+      : t('health.cleanupNone');
     var q = st.mediaQueue || { running: 0, queued: 0, max: 0 };
     var items = [
-      ['Versão', 'v' + st.version + ' · desde ' + fmtDayTime(st.startedAt), 'ok'],
-      ['Banco', 'schema ' + st.schemaVersion + ' · ' + fmtBytes(st.dbBytes), 'ok'],
-      ['Mídia em disco', fmtBytes(st.media && st.media.bytes) + ' · ' + fmtInt(st.media && st.media.files) + ' arquivos', 'ok'],
-      ['Serviço', st.service || 'script (whats-bridge start)', st.service ? 'ok' : 'off'],
+      [t('health.version'), t('health.versionValue', { version: st.version, when: fmtDayTime(st.startedAt) }), 'ok'],
+      [t('health.db'), 'schema ' + st.schemaVersion + ' · ' + fmtBytes(st.dbBytes), 'ok'],
+      [t('health.media'), t('health.mediaValue', { bytes: fmtBytes(st.media && st.media.bytes), files: fmtInt(st.media && st.media.files) }), 'ok'],
+      [t('health.service'), st.service || 'script (whats-bridge start)', st.service ? 'ok' : 'off'],
       ['Go', st.go + ' · pid ' + st.pid, 'ok'],
-      ['Retenção', 'mensagens ' + days(r.messagesDays) + ' · mídia ' + days(r.mediaDays) + ' · métricas ' + days(r.metricsDays), 'ok'],
-      ['Última limpeza', lastText, last ? 'ok' : 'off'],
-      ['Histórico', st.historyDays ? st.historyDays + ' dias no pareamento' : 'desligado', st.historyDays ? 'ok' : 'off'],
-      ['Fila de mídia', q.running + ' rodando · ' + q.queued + ' na fila (teto ' + q.max + ')', q.queued ? 'warn' : 'ok'],
-      ['Streams /events', st.eventStreams + (st.eventStreams === 1 ? ' conectado' : ' conectados'), 'ok'],
-      ['Transcrição', st.whisperModel && st.whisperModel.present ? st.whisperModel.name : 'modelo ausente', st.whisperModel && st.whisperModel.present ? 'ok' : 'warn'],
-      ['Permissões', 'pasta de estado ' + (st.stateDirMode || '?') + (st.stateDirMode === '700' ? '' : ' (esperado 700)'), st.stateDirMode === '700' ? 'ok' : 'warn']
+      [t('health.retention'), t('health.retentionValue', { messages: days(r.messagesDays), media: days(r.mediaDays), metrics: days(r.metricsDays) }), 'ok'],
+      [t('health.cleanup'), lastText, last ? 'ok' : 'off'],
+      [t('health.history'), st.historyDays ? t('health.historyValue', { n: st.historyDays }) : t('health.historyOff'), st.historyDays ? 'ok' : 'off'],
+      [t('health.queue'), t('health.queueValue', { running: q.running, queued: q.queued, max: q.max }), q.queued ? 'warn' : 'ok'],
+      ['Streams /events', tn('health.streams', st.eventStreams), 'ok'],
+      [t('health.transcription'), st.whisperModel && st.whisperModel.present ? st.whisperModel.name : t('health.modelMissing'), st.whisperModel && st.whisperModel.present ? 'ok' : 'warn'],
+      [t('health.permissions'), t(st.stateDirMode === '700' ? 'health.stateDir' : 'health.stateDirBad', { mode: st.stateDirMode || '?' }), st.stateDirMode === '700' ? 'ok' : 'warn']
     ];
     items.forEach(function (it) {
       var d = el('div');
@@ -1257,7 +1259,7 @@
   function runSearch() {
     var q = $('q').value.trim();
     clearTimeout(search.timer);
-    if (q.length < 2) { infoResult('Digite pelo menos 2 letras. Ex.: pix, reuniao, deslog*'); return; }
+    if (q.length < 2) { infoResult(t('search.hint')); return; }
     search.timer = setTimeout(function () {
       var seq = ++search.seq;
       apiFetch('/search?q=' + encodeURIComponent(q) + '&limit=20').then(function (res) {
@@ -1265,7 +1267,7 @@
         renderResults((res && res.hits) || []);
       }, function (err) {
         if (seq !== search.seq) return;
-        infoResult(err && err.http ? 'A busca falhou: ' + err.message : 'Daemon fora do ar.');
+        infoResult(err && err.http ? t('search.failed', { msg: err.message }) : t('daemon.downDot'));
       });
     }, 180);
   }
@@ -1284,7 +1286,7 @@
     var ul = $('results');
     clear(ul);
     search.selected = 0;
-    if (!hits.length) { infoResult('Nada encontrado. A busca só enxerga áudio que já foi transcrito.'); return; }
+    if (!hits.length) { infoResult(t('search.none')); return; }
     hits.forEach(function (h, i) {
       var m = h.message || {};
       var li = el('li');
@@ -1292,9 +1294,9 @@
       li.setAttribute('aria-selected', String(i === 0));
       var r1 = el('div', 'r1');
       r1.appendChild(el('span', 'chat', chatLabel(m.chatJid, h.chatName)));
-      var sender = m.fromMe ? 'você' : (isGroup(m.chatJid) ? m.senderName : '');
+      var sender = m.fromMe ? t('search.you') : (isGroup(m.chatJid) ? m.senderName : '');
       if (sender) r1.appendChild(el('span', 'sender', sender));
-      r1.appendChild(el('span', 'chip' + (h.source === 'transcript' ? ' ok' : ''), h.source === 'transcript' ? 'transcrição' : 'texto'));
+      r1.appendChild(el('span', 'chip' + (h.source === 'transcript' ? ' ok' : ''), h.source === 'transcript' ? t('search.transcript') : t('search.text')));
       r1.appendChild(el('time', '', fmtDayTime(m.ts)));
       li.appendChild(r1);
       var sn = el('div', 'snip');
@@ -1317,12 +1319,12 @@
 
   function tick() {
     var label;
-    if (state.paused) label = 'pausado';
-    else if (state.offline) label = 'sem conexão';
-    else if (!state.lastUpdated) label = 'conectando';
+    if (state.paused) label = t('live.paused');
+    else if (state.offline) label = t('live.offline');
+    else if (!state.lastUpdated) label = t('live.connecting');
     else {
       var s = Math.floor((Date.now() - state.lastUpdated) / 1000);
-      label = s < 3 ? 'ao vivo · agora' : 'ao vivo · há ' + s + 's';
+      label = s < 3 ? t('live.now') : t('live.ago', { n: s });
     }
     $('updated').textContent = label;
     $('live').dataset.paused = String(state.paused);
@@ -1354,7 +1356,7 @@
     $('pause').addEventListener('click', function () {
       state.paused = !state.paused;
       this.setAttribute('aria-pressed', String(state.paused));
-      this.setAttribute('aria-label', state.paused ? 'Retomar atualização' : 'Pausar atualização');
+      this.setAttribute('aria-label', state.paused ? t('top.resume') : t('top.pause'));
       this.querySelector('use').setAttribute('href', state.paused ? '#i-play' : '#i-pause');
       if (state.paused) stopEvents(); else refreshAll();
       tick();
@@ -1376,14 +1378,14 @@
     $('calls-more').addEventListener('click', function () {
       var more = state.callsLimit === 8;
       state.callsLimit = more ? 100 : 8;
-      this.textContent = more ? 'mostrar menos' : 'ver as 100';
+      this.textContent = more ? t('list.less') : t('calls.more');
       this.setAttribute('aria-expanded', String(more));
       refreshAll();
     });
     $('audit-more').addEventListener('click', function () {
       var more = state.auditLimit === 8;
       state.auditLimit = more ? 50 : 8;
-      this.textContent = more ? 'mostrar menos' : 'ver mais';
+      this.textContent = more ? t('list.less') : t('audit.more');
       this.setAttribute('aria-expanded', String(more));
       refreshAll();
     });
@@ -1394,15 +1396,15 @@
     $('repair-ok').addEventListener('click', function () {
       repair.close();
       apiFetch('/session/pair', { method: 'POST' }).then(function () {
-        toast('Aparelho desvinculado. O QR aparece aqui em instantes.');
+        toast(t('repair.done'));
         setTimeout(refreshAll, 1500);
-      }, function (err) { toast('Não deu para parear de novo: ' + err.message); });
+      }, function (err) { toast(t('repair.failed', { msg: err.message })); });
     });
 
     var logs = $('logs-dialog');
     $('show-logs').addEventListener('click', function () { logs.showModal(); });
     $('logs-close').addEventListener('click', function () { logs.close(); });
-    $('logs-copy').addEventListener('click', function () { copyText('whats-bridge logs', 'Comando copiado.'); });
+    $('logs-copy').addEventListener('click', function () { copyText('whats-bridge logs', t('logs.copied')); });
 
     $('open-search').addEventListener('click', openPalette);
     $('q').addEventListener('input', runSearch);
@@ -1422,7 +1424,7 @@
   function submitToken() {
     var v = $('token-input').value.trim();
     if (!v) {
-      $('auth-error').textContent = 'Cole o token antes de continuar.';
+      $('auth-error').textContent = t('auth.missing');
       $('auth-error').classList.remove('hidden');
       return;
     }
