@@ -57,7 +57,10 @@ blocklist, gate, human delay) is made by the daemon.
 - **Media tools**: `ffmpeg` and `whisper-cli` as external binaries, from `PATH` or from
   `FFMPEG_BIN` and `WHISPER_BIN`.
 - **Dashboard**: a vanilla HTML, CSS and JS panel, no build step and no CDN, embedded with
-  `go:embed` and served under `/dashboard/`.
+  `go:embed` and served under `/dashboard/`. Its strings live in `web/i18n.js`, in English
+  and Brazilian Portuguese: the browser language picks one, English is the fallback and
+  `?lang=en` or `?lang=pt` forces one. A test keeps the dictionaries and the keys used by
+  the page in sync.
 
 No ORM, no frontend framework, no cgo. Docker is optional; the default path is the binary
 plus a launchd or systemd user service.
