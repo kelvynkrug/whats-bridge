@@ -1,0 +1,21 @@
+{
+  "key": {
+    "ID": "r3",
+    "fromMe": false,
+    "participant": "5551966665555@s.whatsapp.net",
+    "remoteJID": "120363000000000001@g.us"
+  },
+  "message": {
+    "protocolMessage": {
+      "key": {
+        "ID": "g2",
+        "fromMe": false,
+        "participant": "5551977776666@s.whatsapp.net",
+        "remoteJID": "120363000000000001@g.us"
+      },
+      "type": 0
+    }
+  },
+  "messageTimestamp": "1800000060",
+  "participant": "5551966665555@s.whatsapp.net"
+}

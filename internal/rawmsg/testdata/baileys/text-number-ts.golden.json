@@ -1,0 +1,12 @@
+{
+  "key": {
+    "ID": "txt-1",
+    "fromMe": false,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "conversation": "oi"
+  },
+  "messageTimestamp": "1800000000",
+  "pushName": "Ana"
+}

@@ -1,0 +1,1 @@
+{"key":{"remoteJid":"100000000000001@lid","id":"sync-1","fromMe":true},"message":{"protocolMessage":{"type":5,"historySyncNotification":{"syncType":3,"chunkOrder":1,"unknownFutureField":true}}},"messageTimestamp":1800000000,"statusKind":"personal","futureTopLevel":{"a":1},"verifiedBizName":null}

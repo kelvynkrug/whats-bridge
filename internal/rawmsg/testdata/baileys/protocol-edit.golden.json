@@ -1,0 +1,22 @@
+{
+  "key": {
+    "ID": "e1",
+    "fromMe": false,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "protocolMessage": {
+      "editedMessage": {
+        "conversation": "oi, tudo bem?"
+      },
+      "key": {
+        "ID": "m1",
+        "fromMe": false,
+        "remoteJID": "5551999998888@s.whatsapp.net"
+      },
+      "timestampMS": "1800000060000",
+      "type": 14
+    }
+  },
+  "messageTimestamp": "1800000060"
+}

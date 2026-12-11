@@ -1,0 +1,19 @@
+{
+  "key": {
+    "ID": "vo1",
+    "fromMe": false,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "viewOnceMessageV2": {
+      "message": {
+        "imageMessage": {
+          "mediaKey": "AQID",
+          "mimetype": "image/jpeg",
+          "viewOnce": true
+        }
+      }
+    }
+  },
+  "messageTimestamp": "1800000000"
+}

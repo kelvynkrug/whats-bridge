@@ -1,0 +1,22 @@
+{
+  "key": {
+    "ID": "enviada",
+    "fromMe": true,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "imageMessage": {
+      "JPEGThumbnail": "/9j/",
+      "URL": "https://mmg.whatsapp.net/x",
+      "caption": "foto do contrato",
+      "directPath": "/v/t62/x",
+      "fileEncSHA256": "CQgH",
+      "fileLength": "2048",
+      "fileSHA256": "AQIDBA==",
+      "mediaKey": "AQIDBA==",
+      "mediaKeyTimestamp": "1800000000",
+      "mimetype": "image/jpeg"
+    }
+  },
+  "messageTimestamp": "1800000000"
+}

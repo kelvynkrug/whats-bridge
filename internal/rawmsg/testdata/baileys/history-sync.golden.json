@@ -1,0 +1,17 @@
+{
+  "key": {
+    "ID": "sync-1",
+    "fromMe": true,
+    "remoteJID": "100000000000001@lid"
+  },
+  "message": {
+    "protocolMessage": {
+      "historySyncNotification": {
+        "chunkOrder": 1,
+        "syncType": 3
+      },
+      "type": 5
+    }
+  },
+  "messageTimestamp": "1800000000"
+}

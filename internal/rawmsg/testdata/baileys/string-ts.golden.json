@@ -1,0 +1,12 @@
+{
+  "key": {
+    "ID": "s1",
+    "fromMe": true,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "conversation": "tchau"
+  },
+  "messageTimestamp": "1800000060",
+  "status": 2
+}

@@ -1,0 +1,18 @@
+{
+  "key": {
+    "ID": "h1",
+    "fromMe": false,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "extendedTextMessage": {
+      "contextInfo": {
+        "quotedMessage": {
+          "conversation": "citada"
+        }
+      },
+      "text": "do histórico"
+    }
+  },
+  "messageTimestamp": "1800000000"
+}

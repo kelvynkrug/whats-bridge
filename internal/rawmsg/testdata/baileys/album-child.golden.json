@@ -1,0 +1,28 @@
+{
+  "key": {
+    "ID": "hd",
+    "fromMe": false,
+    "remoteJID": "5551999998888@s.whatsapp.net"
+  },
+  "message": {
+    "associatedChildMessage": {
+      "message": {
+        "imageMessage": {
+          "mimetype": "image/jpeg"
+        }
+      }
+    },
+    "messageContextInfo": {
+      "messageAssociation": {
+        "associationType": 10,
+        "parentMessageKey": {
+          "ID": "foto",
+          "fromMe": false,
+          "remoteJID": "5551999998888@s.whatsapp.net"
+        }
+      },
+      "messageSecret": "c2VjcmV0"
+    }
+  },
+  "messageTimestamp": "1800000000"
+}
