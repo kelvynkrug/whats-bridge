@@ -1,0 +1,38 @@
+[
+  {
+    "ts": "<now>",
+    "traceId": "<trace>",
+    "agent": "claude-code",
+    "tool": "wa_session_status",
+    "durationMs": "<ms>",
+    "status": "ok",
+    "error": null
+  },
+  {
+    "ts": "<now>",
+    "traceId": "<trace>",
+    "agent": "unknown",
+    "tool": "/messages",
+    "durationMs": "<ms>",
+    "status": "error",
+    "error": "\"chat\" é obrigatório"
+  },
+  {
+    "ts": "<now>",
+    "traceId": "<trace>",
+    "agent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tool": "/groups/:jid/participants",
+    "durationMs": "<ms>",
+    "status": "ok",
+    "error": null
+  },
+  {
+    "ts": "<now>",
+    "traceId": "<trace>",
+    "agent": "unknown",
+    "tool": "/chats",
+    "durationMs": "<ms>",
+    "status": "denied",
+    "error": "token ausente ou inválido"
+  }
+]

@@ -1,0 +1,170 @@
+{
+  "name": "search",
+  "request": {
+    "method": "GET",
+    "url": "/search?q=acao",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "hits": [
+        {
+          "message": {
+            "id": "M5",
+            "chatJid": "120363000000000001@g.us",
+            "senderJid": "123456789012345@lid",
+            "senderName": "Bruno",
+            "fromMe": false,
+            "ts": 1765000004000,
+            "type": "text",
+            "text": "no grupo, acao",
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": false,
+            "mediaState": "none",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Familia <&>",
+          "source": "text",
+          "snippet": "no grupo, «acao»"
+        },
+        {
+          "message": {
+            "id": "M3",
+            "chatJid": "5551999998888@s.whatsapp.net",
+            "senderJid": "5551999998888@s.whatsapp.net",
+            "senderName": "Ana",
+            "fromMe": false,
+            "ts": 1765000002500,
+            "type": "audio",
+            "text": null,
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": true,
+            "mediaState": "ready",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Ana",
+          "source": "transcript",
+          "snippet": "«acao» transcrita no audio"
+        },
+        {
+          "message": {
+            "id": "M1",
+            "chatJid": "5551999998888@s.whatsapp.net",
+            "senderJid": "5551999998888@s.whatsapp.net",
+            "senderName": "Ana",
+            "fromMe": false,
+            "ts": 1765000001000,
+            "type": "text",
+            "text": "oi, tudo bem? acao marcada",
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": false,
+            "mediaState": "none",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Ana",
+          "source": "text",
+          "snippet": "oi, tudo bem? «acao» marcada"
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "searchMessages",
+      "args": [
+        {
+          "query": "acao",
+          "limit": 20
+        }
+      ],
+      "result": [
+        {
+          "message": {
+            "id": "M5",
+            "chatJid": "120363000000000001@g.us",
+            "senderJid": "123456789012345@lid",
+            "senderName": "Bruno",
+            "fromMe": false,
+            "ts": 1765000004000,
+            "type": "text",
+            "text": "no grupo, acao",
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": false,
+            "mediaState": "none",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Familia <&>",
+          "source": "text",
+          "snippet": "no grupo, «acao»"
+        },
+        {
+          "message": {
+            "id": "M3",
+            "chatJid": "5551999998888@s.whatsapp.net",
+            "senderJid": "5551999998888@s.whatsapp.net",
+            "senderName": "Ana",
+            "fromMe": false,
+            "ts": 1765000002500,
+            "type": "audio",
+            "text": null,
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": true,
+            "mediaState": "ready",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Ana",
+          "source": "transcript",
+          "snippet": "«acao» transcrita no audio"
+        },
+        {
+          "message": {
+            "id": "M1",
+            "chatJid": "5551999998888@s.whatsapp.net",
+            "senderJid": "5551999998888@s.whatsapp.net",
+            "senderName": "Ana",
+            "fromMe": false,
+            "ts": 1765000001000,
+            "type": "text",
+            "text": "oi, tudo bem? acao marcada",
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": false,
+            "mediaState": "none",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Ana",
+          "source": "text",
+          "snippet": "oi, tudo bem? «acao» marcada"
+        }
+      ]
+    }
+  ]
+}

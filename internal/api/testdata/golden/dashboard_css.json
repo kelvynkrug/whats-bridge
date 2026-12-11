@@ -1,0 +1,22 @@
+{
+  "name": "dashboard_css",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard/style.css",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/css; charset=utf-8",
+      "cache-control": "public, max-age=0",
+      "x-trace-id": "<trace>",
+      "accept-ranges": "bytes",
+      "etag": "<weak-etag>"
+    },
+    "body": null,
+    "text": "<30281 bytes>"
+  },
+  "calls": []
+}

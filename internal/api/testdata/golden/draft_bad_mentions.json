@@ -1,0 +1,28 @@
+{
+  "name": "draft_bad_mentions",
+  "request": {
+    "method": "POST",
+    "url": "/send/draft",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"to\":\"5551999998888@s.whatsapp.net\",\"mentions\":[1]}"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"mentions\" precisa ser uma lista de strings"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

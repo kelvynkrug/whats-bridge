@@ -1,0 +1,48 @@
+{
+  "name": "health",
+  "request": {
+    "method": "GET",
+    "url": "/health",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "ok": true,
+      "version": "9.9.9",
+      "session": {
+        "state": "open",
+        "since": 1765000000000
+      },
+      "account": {
+        "label": "Teste",
+        "description": "conta sintetica",
+        "color": "#2563eb",
+        "tokenPath": "/tmp/x/token"
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "wa",
+      "method": "getSessionState",
+      "args": [],
+      "result": {
+        "state": "open",
+        "me": {
+          "jid": "5551900000000@s.whatsapp.net",
+          "name": "Teste"
+        },
+        "qrDataUrl": null,
+        "since": 1765000000000,
+        "lastError": null
+      }
+    }
+  ]
+}

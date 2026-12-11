@@ -1,0 +1,28 @@
+{
+  "name": "alias_missing",
+  "request": {
+    "method": "POST",
+    "url": "/contacts/alias",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"alias\":\"  \"}"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"alias\" é obrigatório e precisa ser uma string não vazia"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

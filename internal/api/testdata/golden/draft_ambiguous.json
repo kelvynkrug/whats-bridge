@@ -1,0 +1,64 @@
+{
+  "name": "draft_ambiguous",
+  "request": {
+    "method": "POST",
+    "url": "/send/draft",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"to\":\"ambiguo\",\"text\":\"x\"}"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "AMBIGUOUS_CONTACT",
+        "message": "mais de um contato",
+        "detail": {
+          "candidates": [
+            {
+              "jid": "5551999998888@s.whatsapp.net",
+              "name": "Ana"
+            }
+          ]
+        }
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "draft",
+      "args": [
+        {
+          "to": "ambiguo",
+          "text": "x"
+        },
+        {
+          "agent": "dashboard",
+          "traceId": "<trace>"
+        }
+      ],
+      "error": {
+        "code": "AMBIGUOUS_CONTACT",
+        "status": 409,
+        "message": "mais de um contato",
+        "detail": {
+          "candidates": [
+            {
+              "jid": "5551999998888@s.whatsapp.net",
+              "name": "Ana"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

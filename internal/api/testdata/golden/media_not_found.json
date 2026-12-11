@@ -1,0 +1,42 @@
+{
+  "name": "media_not_found",
+  "request": {
+    "method": "POST",
+    "url": "/media/nope",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "mensagem \"nope\" não encontrada"
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "media",
+      "method": "materialize",
+      "args": [
+        "nope",
+        {}
+      ],
+      "error": {
+        "code": "NOT_FOUND",
+        "status": 404,
+        "message": "mensagem \"nope\" não encontrada",
+        "detail": null
+      }
+    }
+  ]
+}

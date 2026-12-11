@@ -1,0 +1,27 @@
+{
+  "name": "messages_bad_since",
+  "request": {
+    "method": "GET",
+    "url": "/messages?chat=5551999998888@s.whatsapp.net&since=x",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"since\" precisa ser numérico"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

@@ -1,0 +1,87 @@
+{
+  "name": "gate",
+  "request": {
+    "method": "GET",
+    "url": "/gate",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "sendsLastHour": 1,
+      "sendsPerHour": 30,
+      "quietHours": {
+        "active": false,
+        "window": "23:00-07:00"
+      },
+      "draftTtlMs": 600000,
+      "drafts": [
+        {
+          "id": "abcdef0123456789",
+          "action": "send",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "name": "Ana",
+          "maskedNumber": "+55 51 ****-8888",
+          "bubbles": [
+            "oi"
+          ],
+          "mediaPath": null,
+          "warnings": [
+            "QUIET_HOURS"
+          ],
+          "mentions": 0,
+          "agent": "claude-code",
+          "createdAt": 1765000000000,
+          "expiresAt": 1765000600000
+        }
+      ],
+      "sends": []
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "snapshot",
+      "args": [],
+      "result": {
+        "sendsLastHour": 1,
+        "sendsPerHour": 30,
+        "quietHours": {
+          "active": false,
+          "window": "23:00-07:00"
+        },
+        "draftTtlMs": 600000,
+        "drafts": [
+          {
+            "id": "abcdef0123456789",
+            "action": "send",
+            "chatJid": "5551999998888@s.whatsapp.net",
+            "name": "Ana",
+            "maskedNumber": "+55 51 ****-8888",
+            "bubbles": [
+              "oi"
+            ],
+            "mediaPath": null,
+            "warnings": [
+              "QUIET_HOURS"
+            ],
+            "mentions": 0,
+            "agent": "claude-code",
+            "createdAt": 1765000000000,
+            "expiresAt": 1765000600000
+          }
+        ],
+        "sends": []
+      }
+    }
+  ]
+}

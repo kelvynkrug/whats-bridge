@@ -1,0 +1,19 @@
+{
+  "name": "dashboard_query",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard?x=1",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 308,
+    "headers": {
+      "location": "/dashboard/",
+      "x-trace-id": "<trace>"
+    },
+    "body": null,
+    "text": "<0 bytes>"
+  },
+  "calls": []
+}

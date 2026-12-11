@@ -1,0 +1,107 @@
+{
+  "name": "status",
+  "request": {
+    "method": "GET",
+    "url": "/status",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "version": "9.9.9",
+      "pid": 4242,
+      "node": "v24.0.0",
+      "startedAt": 1765000000000,
+      "service": null,
+      "schemaVersion": 6,
+      "dbBytes": 4096,
+      "media": {
+        "bytes": 150,
+        "files": 2,
+        "measuredAt": 1765000000000
+      },
+      "retention": {
+        "messagesDays": 365,
+        "mediaDays": 30,
+        "metricsDays": 30,
+        "last": {
+          "at": 1765000000000,
+          "result": {
+            "messages": 0,
+            "mediaFiles": 1,
+            "calls": 2,
+            "drafts": 0
+          }
+        }
+      },
+      "historyDays": 7,
+      "mediaQueue": {
+        "running": 0,
+        "queued": 0,
+        "max": 2
+      },
+      "eventStreams": 0,
+      "whisperModel": {
+        "name": "ggml-small.bin",
+        "present": false
+      },
+      "stateDirMode": "700"
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "status",
+      "method": "snapshot",
+      "args": [],
+      "result": {
+        "version": "9.9.9",
+        "pid": 4242,
+        "node": "v24.0.0",
+        "startedAt": 1765000000000,
+        "service": null,
+        "schemaVersion": 6,
+        "dbBytes": 4096,
+        "media": {
+          "bytes": 150,
+          "files": 2,
+          "measuredAt": 1765000000000
+        },
+        "retention": {
+          "messagesDays": 365,
+          "mediaDays": 30,
+          "metricsDays": 30,
+          "last": {
+            "at": 1765000000000,
+            "result": {
+              "messages": 0,
+              "mediaFiles": 1,
+              "calls": 2,
+              "drafts": 0
+            }
+          }
+        },
+        "historyDays": 7,
+        "mediaQueue": {
+          "running": 0,
+          "queued": 0,
+          "max": 2
+        },
+        "eventStreams": 0,
+        "whisperModel": {
+          "name": "ggml-small.bin",
+          "present": false
+        },
+        "stateDirMode": "700"
+      }
+    }
+  ]
+}

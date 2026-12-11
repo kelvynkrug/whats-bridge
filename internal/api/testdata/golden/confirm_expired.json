@@ -1,0 +1,46 @@
+{
+  "name": "confirm_expired",
+  "request": {
+    "method": "POST",
+    "url": "/send/confirm",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"confirmToken\":\"expirado\"}"
+  },
+  "response": {
+    "status": 410,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "DRAFT_EXPIRED",
+        "message": "rascunho expirou"
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "confirm",
+      "args": [
+        "expirado",
+        "dashboard",
+        {
+          "traceId": "<trace>"
+        }
+      ],
+      "error": {
+        "code": "DRAFT_EXPIRED",
+        "status": 410,
+        "message": "rascunho expirou",
+        "detail": null
+      }
+    }
+  ]
+}

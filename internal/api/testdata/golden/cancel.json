@@ -1,0 +1,42 @@
+{
+  "name": "cancel",
+  "request": {
+    "method": "POST",
+    "url": "/send/cancel",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"sendId\":\"send-1\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "cancelled": true,
+      "stage": "typing"
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "cancel",
+      "args": [
+        "send-1",
+        {
+          "agent": "dashboard",
+          "traceId": "<trace>"
+        }
+      ],
+      "result": {
+        "cancelled": true,
+        "stage": "typing"
+      }
+    }
+  ]
+}

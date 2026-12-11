@@ -1,0 +1,22 @@
+{
+  "name": "dashboard_manifest",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard/manifest.webmanifest",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/manifest+json",
+      "cache-control": "public, max-age=0",
+      "x-trace-id": "<trace>",
+      "accept-ranges": "bytes",
+      "etag": "<weak-etag>"
+    },
+    "body": null,
+    "text": "<512 bytes>"
+  },
+  "calls": []
+}

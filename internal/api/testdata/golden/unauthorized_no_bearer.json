@@ -1,0 +1,26 @@
+{
+  "name": "unauthorized_no_bearer",
+  "request": {
+    "method": "GET",
+    "url": "/chats",
+    "headers": {
+      "authorization": "golden-token-0123456789"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "UNAUTHORIZED",
+        "message": "token ausente ou inválido"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

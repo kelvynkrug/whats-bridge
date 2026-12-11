@@ -1,0 +1,45 @@
+{
+  "name": "delete_confirm",
+  "request": {
+    "method": "POST",
+    "url": "/send/delete/confirm",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"confirmToken\":\"tok\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "action": "delete",
+      "messageId": "M2",
+      "chatJid": "5551999998888@s.whatsapp.net"
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "confirmChange",
+      "args": [
+        "tok",
+        "delete",
+        "dashboard",
+        {
+          "traceId": "<trace>"
+        }
+      ],
+      "result": {
+        "action": "delete",
+        "messageId": "M2",
+        "chatJid": "5551999998888@s.whatsapp.net"
+      }
+    }
+  ]
+}

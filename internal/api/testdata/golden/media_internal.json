@@ -1,0 +1,39 @@
+{
+  "name": "media_internal",
+  "request": {
+    "method": "POST",
+    "url": "/media/boom",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "INTERNAL",
+        "message": "erro interno"
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "media",
+      "method": "materialize",
+      "args": [
+        "boom",
+        {}
+      ],
+      "error": {
+        "plain": "disk exploded at /secret/path"
+      }
+    }
+  ]
+}

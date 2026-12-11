@@ -1,0 +1,40 @@
+{
+  "name": "discard",
+  "request": {
+    "method": "POST",
+    "url": "/send/discard",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"confirmToken\":\"tok\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "discarded": true
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "discardDraft",
+      "args": [
+        "tok",
+        {
+          "agent": "dashboard",
+          "traceId": "<trace>"
+        }
+      ],
+      "result": {
+        "discarded": true
+      }
+    }
+  ]
+}

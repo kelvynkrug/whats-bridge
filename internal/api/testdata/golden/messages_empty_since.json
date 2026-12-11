@@ -1,0 +1,147 @@
+{
+  "name": "messages_empty_since",
+  "request": {
+    "method": "GET",
+    "url": "/messages?chat=5551999998888@s.whatsapp.net&since=",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "messages": [
+        {
+          "id": "M3",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "senderJid": "5551999998888@s.whatsapp.net",
+          "senderName": "Ana",
+          "fromMe": false,
+          "ts": 1765000002500,
+          "type": "audio",
+          "text": null,
+          "caption": null,
+          "viewOnce": false,
+          "quotedText": null,
+          "hasMedia": true,
+          "mediaState": "ready",
+          "editedAt": null,
+          "deletedAt": null,
+          "senderPhoneJid": null
+        },
+        {
+          "id": "M2",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "senderJid": null,
+          "senderName": null,
+          "fromMe": true,
+          "ts": 1765000002000,
+          "type": "text",
+          "text": "tudo, e voce? (editado)",
+          "caption": null,
+          "viewOnce": false,
+          "quotedText": "oi, tudo bem?",
+          "hasMedia": false,
+          "mediaState": "none",
+          "editedAt": 1765000002100,
+          "deletedAt": null,
+          "senderPhoneJid": null
+        },
+        {
+          "id": "M1",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "senderJid": "5551999998888@s.whatsapp.net",
+          "senderName": "Ana",
+          "fromMe": false,
+          "ts": 1765000001000,
+          "type": "text",
+          "text": "oi, tudo bem? acao marcada",
+          "caption": null,
+          "viewOnce": false,
+          "quotedText": null,
+          "hasMedia": false,
+          "mediaState": "none",
+          "editedAt": null,
+          "deletedAt": null,
+          "senderPhoneJid": null
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "listMessages",
+      "args": [
+        {
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "limit": 50,
+          "since": 0
+        }
+      ],
+      "result": [
+        {
+          "id": "M3",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "senderJid": "5551999998888@s.whatsapp.net",
+          "senderName": "Ana",
+          "fromMe": false,
+          "ts": 1765000002500,
+          "type": "audio",
+          "text": null,
+          "caption": null,
+          "viewOnce": false,
+          "quotedText": null,
+          "hasMedia": true,
+          "mediaState": "ready",
+          "editedAt": null,
+          "deletedAt": null,
+          "senderPhoneJid": null
+        },
+        {
+          "id": "M2",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "senderJid": null,
+          "senderName": null,
+          "fromMe": true,
+          "ts": 1765000002000,
+          "type": "text",
+          "text": "tudo, e voce? (editado)",
+          "caption": null,
+          "viewOnce": false,
+          "quotedText": "oi, tudo bem?",
+          "hasMedia": false,
+          "mediaState": "none",
+          "editedAt": 1765000002100,
+          "deletedAt": null,
+          "senderPhoneJid": null
+        },
+        {
+          "id": "M1",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "senderJid": "5551999998888@s.whatsapp.net",
+          "senderName": "Ana",
+          "fromMe": false,
+          "ts": 1765000001000,
+          "type": "text",
+          "text": "oi, tudo bem? acao marcada",
+          "caption": null,
+          "viewOnce": false,
+          "quotedText": null,
+          "hasMedia": false,
+          "mediaState": "none",
+          "editedAt": null,
+          "deletedAt": null,
+          "senderPhoneJid": null
+        }
+      ]
+    }
+  ]
+}

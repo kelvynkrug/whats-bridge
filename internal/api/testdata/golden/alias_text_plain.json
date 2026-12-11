@@ -1,0 +1,28 @@
+{
+  "name": "alias_text_plain",
+  "request": {
+    "method": "POST",
+    "url": "/contacts/alias",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "text/plain"
+    },
+    "body": "oi"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "body precisa ser um objeto JSON"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

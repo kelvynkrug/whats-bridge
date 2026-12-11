@@ -1,0 +1,22 @@
+{
+  "name": "dashboard_svg",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard/app-icon.svg",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "image/svg+xml",
+      "cache-control": "public, max-age=0",
+      "x-trace-id": "<trace>",
+      "accept-ranges": "bytes",
+      "etag": "<weak-etag>"
+    },
+    "body": null,
+    "text": "<662 bytes>"
+  },
+  "calls": []
+}

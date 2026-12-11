@@ -1,0 +1,22 @@
+{
+  "name": "dashboard_js",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard/app.js",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/javascript; charset=utf-8",
+      "cache-control": "public, max-age=0",
+      "x-trace-id": "<trace>",
+      "accept-ranges": "bytes",
+      "etag": "<weak-etag>"
+    },
+    "body": null,
+    "text": "<58065 bytes>"
+  },
+  "calls": []
+}

@@ -1,0 +1,60 @@
+{
+  "name": "react",
+  "request": {
+    "method": "POST",
+    "url": "/messages/M1/react",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"emoji\":\"👍\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "ok": true
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "getMessage",
+      "args": [
+        "M1"
+      ],
+      "result": {
+        "id": "M1",
+        "chatJid": "5551999998888@s.whatsapp.net",
+        "senderJid": "5551999998888@s.whatsapp.net",
+        "senderName": "Ana",
+        "fromMe": false,
+        "ts": 1765000001000,
+        "type": "text",
+        "text": "oi, tudo bem? acao marcada",
+        "caption": null,
+        "viewOnce": false,
+        "quotedText": null,
+        "hasMedia": false,
+        "mediaState": "none",
+        "editedAt": null,
+        "deletedAt": null
+      }
+    },
+    {
+      "dep": "wa",
+      "method": "react",
+      "args": [
+        "5551999998888@s.whatsapp.net",
+        "M1",
+        "👍"
+      ],
+      "result": null
+    }
+  ]
+}

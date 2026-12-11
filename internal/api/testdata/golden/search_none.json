@@ -1,0 +1,36 @@
+{
+  "name": "search_none",
+  "request": {
+    "method": "GET",
+    "url": "/search?q=inexistente",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "hits": []
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "searchMessages",
+      "args": [
+        {
+          "query": "inexistente",
+          "limit": 20
+        }
+      ],
+      "result": []
+    }
+  ]
+}

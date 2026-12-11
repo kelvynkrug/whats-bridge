@@ -1,0 +1,33 @@
+{
+  "name": "resolve_none",
+  "request": {
+    "method": "GET",
+    "url": "/contacts/resolve?q=zzzzzz",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "matches": []
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "resolveContact",
+      "args": [
+        "zzzzzz"
+      ],
+      "result": []
+    }
+  ]
+}

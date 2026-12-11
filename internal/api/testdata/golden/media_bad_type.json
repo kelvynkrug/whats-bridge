@@ -1,0 +1,28 @@
+{
+  "name": "media_bad_type",
+  "request": {
+    "method": "POST",
+    "url": "/media/M3",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"frames\":\"yes\"}"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"frames\" precisa ser booleano"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

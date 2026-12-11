@@ -1,0 +1,339 @@
+{
+  "name": "metrics_summary_window",
+  "request": {
+    "method": "GET",
+    "url": "/metrics/summary?window=3600000",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "windowMs": 3600000,
+      "generatedAt": 1796999809384,
+      "totals": {
+        "calls": 6,
+        "errors": 1,
+        "sends": 0,
+        "cancels": 0,
+        "blocked": 0,
+        "mediaProcessed": 0,
+        "messagesRead": 0
+      },
+      "previousTotals": {
+        "calls": 0,
+        "errors": 0,
+        "sends": 0,
+        "cancels": 0,
+        "blocked": 0,
+        "mediaProcessed": 0,
+        "messagesRead": 0
+      },
+      "byAgent": [
+        {
+          "agent": "unknown",
+          "calls": 3,
+          "errors": 0,
+          "sends": 0,
+          "p50Ms": 0,
+          "p95Ms": 0,
+          "lastCallAt": 1796999809181
+        },
+        {
+          "agent": "claude-code",
+          "calls": 2,
+          "errors": 1,
+          "sends": 0,
+          "p50Ms": 11.5,
+          "p95Ms": 11.95,
+          "lastCallAt": 1796999689109
+        },
+        {
+          "agent": "codex",
+          "calls": 1,
+          "errors": 0,
+          "sends": 0,
+          "p50Ms": 10,
+          "p95Ms": 10,
+          "lastCallAt": 1796999749109
+        }
+      ],
+      "byTool": [
+        {
+          "tool": "/chats",
+          "calls": 3,
+          "errors": 0,
+          "p95Ms": 0
+        },
+        {
+          "tool": "wa_search",
+          "calls": 3,
+          "errors": 1,
+          "p95Ms": 11.9
+        }
+      ],
+      "timeline": [
+        {
+          "bucketTs": 1796996100000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796996400000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796996700000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796997000000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796997300000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796997600000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796997900000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796998200000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796998500000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796998800000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796999100000,
+          "calls": 0,
+          "sends": 0,
+          "errors": 0
+        },
+        {
+          "bucketTs": 1796999400000,
+          "calls": 2,
+          "sends": 0,
+          "errors": 1
+        },
+        {
+          "bucketTs": 1796999700000,
+          "calls": 4,
+          "sends": 0,
+          "errors": 0
+        }
+      ],
+      "session": {
+        "state": "open",
+        "me": {
+          "jid": "5551900000000@s.whatsapp.net",
+          "name": "Teste"
+        },
+        "qrDataUrl": null,
+        "since": 1765000000000,
+        "lastError": null
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "metrics",
+      "method": "summary",
+      "args": [
+        3600000
+      ],
+      "result": {
+        "windowMs": 3600000,
+        "generatedAt": 1796999809384,
+        "totals": {
+          "calls": 6,
+          "errors": 1,
+          "sends": 0,
+          "cancels": 0,
+          "blocked": 0,
+          "mediaProcessed": 0,
+          "messagesRead": 0
+        },
+        "previousTotals": {
+          "calls": 0,
+          "errors": 0,
+          "sends": 0,
+          "cancels": 0,
+          "blocked": 0,
+          "mediaProcessed": 0,
+          "messagesRead": 0
+        },
+        "byAgent": [
+          {
+            "agent": "unknown",
+            "calls": 3,
+            "errors": 0,
+            "sends": 0,
+            "p50Ms": 0,
+            "p95Ms": 0,
+            "lastCallAt": 1796999809181
+          },
+          {
+            "agent": "claude-code",
+            "calls": 2,
+            "errors": 1,
+            "sends": 0,
+            "p50Ms": 11.5,
+            "p95Ms": 11.95,
+            "lastCallAt": 1796999689109
+          },
+          {
+            "agent": "codex",
+            "calls": 1,
+            "errors": 0,
+            "sends": 0,
+            "p50Ms": 10,
+            "p95Ms": 10,
+            "lastCallAt": 1796999749109
+          }
+        ],
+        "byTool": [
+          {
+            "tool": "/chats",
+            "calls": 3,
+            "errors": 0,
+            "p95Ms": 0
+          },
+          {
+            "tool": "wa_search",
+            "calls": 3,
+            "errors": 1,
+            "p95Ms": 11.9
+          }
+        ],
+        "timeline": [
+          {
+            "bucketTs": 1796996100000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796996400000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796996700000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796997000000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796997300000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796997600000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796997900000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796998200000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796998500000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796998800000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796999100000,
+            "calls": 0,
+            "sends": 0,
+            "errors": 0
+          },
+          {
+            "bucketTs": 1796999400000,
+            "calls": 2,
+            "sends": 0,
+            "errors": 1
+          },
+          {
+            "bucketTs": 1796999700000,
+            "calls": 4,
+            "sends": 0,
+            "errors": 0
+          }
+        ],
+        "session": {
+          "state": "open",
+          "me": {
+            "jid": "5551900000000@s.whatsapp.net",
+            "name": "Teste"
+          },
+          "qrDataUrl": null,
+          "since": 1765000000000,
+          "lastError": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "name": "alias_json_charset",
+  "request": {
+    "method": "POST",
+    "url": "/contacts/alias",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json; charset=utf-8"
+    },
+    "body": "{\"alias\":\"amor\",\"jid\":\"5551999998888@s.whatsapp.net\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "ok": true
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "setAlias",
+      "args": [
+        "amor",
+        "5551999998888@s.whatsapp.net"
+      ],
+      "result": null
+    },
+    {
+      "dep": "audit",
+      "method": "record",
+      "args": [
+        {
+          "ts": "<now>",
+          "traceId": "<trace>",
+          "agent": "dashboard",
+          "action": "alias.set",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "outcome": "ok",
+          "detail": {
+            "alias": "amor"
+          }
+        }
+      ],
+      "result": null
+    }
+  ]
+}

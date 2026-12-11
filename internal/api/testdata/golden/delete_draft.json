@@ -1,0 +1,78 @@
+{
+  "name": "delete_draft",
+  "request": {
+    "method": "POST",
+    "url": "/send/delete/draft",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"messageId\":\"M2\"}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "confirmToken": "tok-aaaaaaaaaaaaaaaa",
+      "action": "delete",
+      "targetPreview": {
+        "messageId": "M2",
+        "ts": 1765000002000,
+        "text": "antes"
+      },
+      "chatJid": "5551999998888@s.whatsapp.net",
+      "resolvedName": "Ana",
+      "maskedNumber": "+55 51 ****-8888",
+      "lastContactAt": 1765000002000,
+      "neverContacted": false,
+      "bubbles": [],
+      "mediaPath": null,
+      "quotedPreview": null,
+      "mentionsPreview": [],
+      "estimatedDelayMs": 4200,
+      "warnings": [],
+      "expiresAt": 1765000600000
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "draftDelete",
+      "args": [
+        {
+          "messageId": "M2"
+        },
+        {
+          "agent": "dashboard",
+          "traceId": "<trace>"
+        }
+      ],
+      "result": {
+        "confirmToken": "tok-aaaaaaaaaaaaaaaa",
+        "action": "delete",
+        "targetPreview": {
+          "messageId": "M2",
+          "ts": 1765000002000,
+          "text": "antes"
+        },
+        "chatJid": "5551999998888@s.whatsapp.net",
+        "resolvedName": "Ana",
+        "maskedNumber": "+55 51 ****-8888",
+        "lastContactAt": 1765000002000,
+        "neverContacted": false,
+        "bubbles": [],
+        "mediaPath": null,
+        "quotedPreview": null,
+        "mentionsPreview": [],
+        "estimatedDelayMs": 4200,
+        "warnings": [],
+        "expiresAt": 1765000600000
+      }
+    }
+  ]
+}

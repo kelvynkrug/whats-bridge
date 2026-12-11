@@ -1,0 +1,28 @@
+{
+  "name": "react_missing_emoji",
+  "request": {
+    "method": "POST",
+    "url": "/messages/M1/react",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{}"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"emoji\" é obrigatório e precisa ser uma string não vazia"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

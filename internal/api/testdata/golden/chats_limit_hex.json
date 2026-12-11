@@ -1,0 +1,70 @@
+{
+  "name": "chats_limit_hex",
+  "request": {
+    "method": "GET",
+    "url": "/chats?limit=0x2",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "chats": [
+        {
+          "jid": "120363000000000001@g.us",
+          "name": "Familia <&>",
+          "isGroup": true,
+          "lastMessageAt": 1765000004000,
+          "unreadCount": 1,
+          "phoneJid": null
+        },
+        {
+          "jid": "123456789012345@lid",
+          "name": "Bruno",
+          "isGroup": false,
+          "lastMessageAt": 1765000003000,
+          "unreadCount": 0,
+          "phoneJid": "5551988887777@s.whatsapp.net"
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "listChats",
+      "args": [
+        {
+          "limit": 2,
+          "onlyUnread": false
+        }
+      ],
+      "result": [
+        {
+          "jid": "120363000000000001@g.us",
+          "name": "Familia <&>",
+          "isGroup": true,
+          "lastMessageAt": 1765000004000,
+          "unreadCount": 1,
+          "phoneJid": null
+        },
+        {
+          "jid": "123456789012345@lid",
+          "name": "Bruno",
+          "isGroup": false,
+          "lastMessageAt": 1765000003000,
+          "unreadCount": 0,
+          "phoneJid": "5551988887777@s.whatsapp.net"
+        }
+      ]
+    }
+  ]
+}

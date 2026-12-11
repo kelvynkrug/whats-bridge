@@ -1,0 +1,37 @@
+{
+  "name": "react_not_found",
+  "request": {
+    "method": "POST",
+    "url": "/messages/ZZZ/react",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"emoji\":\"👍\"}"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "mensagem \"ZZZ\" não encontrada"
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "getMessage",
+      "args": [
+        "ZZZ"
+      ],
+      "result": null
+    }
+  ]
+}

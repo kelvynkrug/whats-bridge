@@ -1,0 +1,75 @@
+{
+  "name": "metrics_calls",
+  "request": {
+    "method": "GET",
+    "url": "/metrics/calls?limit=2",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "calls": [
+        {
+          "id": 6,
+          "ts": 1796999809181,
+          "traceId": "<trace>",
+          "agent": "unknown",
+          "tool": "/chats",
+          "durationMs": 0,
+          "status": "denied",
+          "error": "token ausente ou inválido"
+        },
+        {
+          "id": 5,
+          "ts": 1796999809175,
+          "traceId": "<trace>",
+          "agent": "unknown",
+          "tool": "/chats",
+          "durationMs": 0,
+          "status": "denied",
+          "error": "token ausente ou inválido"
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "metrics",
+      "method": "recentCalls",
+      "args": [
+        2
+      ],
+      "result": [
+        {
+          "id": 6,
+          "ts": 1796999809181,
+          "traceId": "<trace>",
+          "agent": "unknown",
+          "tool": "/chats",
+          "durationMs": 0,
+          "status": "denied",
+          "error": "token ausente ou inválido"
+        },
+        {
+          "id": 5,
+          "ts": 1796999809175,
+          "traceId": "<trace>",
+          "agent": "unknown",
+          "tool": "/chats",
+          "durationMs": 0,
+          "status": "denied",
+          "error": "token ausente ou inválido"
+        }
+      ]
+    }
+  ]
+}

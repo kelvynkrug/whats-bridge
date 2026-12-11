@@ -1,0 +1,23 @@
+{
+  "name": "dashboard_missing",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard/nope.js",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "message": "Route GET:/dashboard/nope.js not found",
+      "error": "Not Found",
+      "statusCode": 404
+    },
+    "text": null
+  },
+  "calls": []
+}

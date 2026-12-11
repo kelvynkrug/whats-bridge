@@ -1,0 +1,27 @@
+{
+  "name": "chats_limit_bad",
+  "request": {
+    "method": "GET",
+    "url": "/chats?limit=abc",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"limit\" precisa ser numérico"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

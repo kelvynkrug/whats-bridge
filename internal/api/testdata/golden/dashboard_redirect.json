@@ -1,0 +1,19 @@
+{
+  "name": "dashboard_redirect",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 308,
+    "headers": {
+      "location": "/dashboard/",
+      "x-trace-id": "<trace>"
+    },
+    "body": null,
+    "text": "<0 bytes>"
+  },
+  "calls": []
+}

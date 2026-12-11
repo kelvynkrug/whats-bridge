@@ -1,0 +1,85 @@
+{
+  "name": "metrics_audit",
+  "request": {
+    "method": "GET",
+    "url": "/metrics/audit",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "events": [
+        {
+          "id": 2,
+          "ts": 1765000006000,
+          "traceId": "a2",
+          "agent": "claude-code",
+          "action": "send.blocked",
+          "chatJid": null,
+          "outcome": "denied",
+          "detail": {
+            "reason": "RATE_LIMITED"
+          }
+        },
+        {
+          "id": 1,
+          "ts": 1765000005000,
+          "traceId": "a1",
+          "agent": "claude-code",
+          "action": "send.completed",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "outcome": "ok",
+          "detail": {
+            "sendId": "s1",
+            "bubbles": 2
+          }
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "audit",
+      "method": "recent",
+      "args": [
+        100
+      ],
+      "result": [
+        {
+          "id": 2,
+          "ts": 1765000006000,
+          "traceId": "a2",
+          "agent": "claude-code",
+          "action": "send.blocked",
+          "chatJid": null,
+          "outcome": "denied",
+          "detail": {
+            "reason": "RATE_LIMITED"
+          }
+        },
+        {
+          "id": 1,
+          "ts": 1765000005000,
+          "traceId": "a1",
+          "agent": "claude-code",
+          "action": "send.completed",
+          "chatJid": "5551999998888@s.whatsapp.net",
+          "outcome": "ok",
+          "detail": {
+            "sendId": "s1",
+            "bubbles": 2
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "discard_by_id_missing",
+  "request": {
+    "method": "POST",
+    "url": "/gate/drafts/0000000000000000/discard",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "DRAFT_NOT_FOUND",
+        "message": "rascunho não encontrado"
+      }
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "discardDraftById",
+      "args": [
+        "0000000000000000",
+        {
+          "agent": "dashboard",
+          "traceId": "<trace>"
+        }
+      ],
+      "error": {
+        "code": "DRAFT_NOT_FOUND",
+        "status": 404,
+        "message": "rascunho não encontrado",
+        "detail": null
+      }
+    }
+  ]
+}

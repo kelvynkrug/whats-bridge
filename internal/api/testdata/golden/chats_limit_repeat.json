@@ -1,0 +1,54 @@
+{
+  "name": "chats_limit_repeat",
+  "request": {
+    "method": "GET",
+    "url": "/chats?limit=1&limit=9",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "chats": [
+        {
+          "jid": "120363000000000001@g.us",
+          "name": "Familia <&>",
+          "isGroup": true,
+          "lastMessageAt": 1765000004000,
+          "unreadCount": 1,
+          "phoneJid": null
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "listChats",
+      "args": [
+        {
+          "limit": 1,
+          "onlyUnread": false
+        }
+      ],
+      "result": [
+        {
+          "jid": "120363000000000001@g.us",
+          "name": "Familia <&>",
+          "isGroup": true,
+          "lastMessageAt": 1765000004000,
+          "unreadCount": 1,
+          "phoneJid": null
+        }
+      ]
+    }
+  ]
+}

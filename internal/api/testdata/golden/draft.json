@@ -1,0 +1,78 @@
+{
+  "name": "draft",
+  "request": {
+    "method": "POST",
+    "url": "/send/draft",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"to\":\"5551999998888@s.whatsapp.net\",\"text\":\"Chego as 21h.\",\"mentions\":[\"Ana\"],\"caption\":null}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "confirmToken": "tok-aaaaaaaaaaaaaaaa",
+      "action": "send",
+      "targetPreview": null,
+      "chatJid": "5551999998888@s.whatsapp.net",
+      "resolvedName": "Ana",
+      "maskedNumber": "+55 51 ****-8888",
+      "lastContactAt": 1765000002000,
+      "neverContacted": false,
+      "bubbles": [
+        "Chego as 21h."
+      ],
+      "mediaPath": null,
+      "quotedPreview": null,
+      "mentionsPreview": [],
+      "estimatedDelayMs": 4200,
+      "warnings": [],
+      "expiresAt": 1765000600000
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "gate",
+      "method": "draft",
+      "args": [
+        {
+          "to": "5551999998888@s.whatsapp.net",
+          "text": "Chego as 21h.",
+          "mentions": [
+            "Ana"
+          ]
+        },
+        {
+          "agent": "dashboard",
+          "traceId": "<trace>"
+        }
+      ],
+      "result": {
+        "confirmToken": "tok-aaaaaaaaaaaaaaaa",
+        "action": "send",
+        "targetPreview": null,
+        "chatJid": "5551999998888@s.whatsapp.net",
+        "resolvedName": "Ana",
+        "maskedNumber": "+55 51 ****-8888",
+        "lastContactAt": 1765000002000,
+        "neverContacted": false,
+        "bubbles": [
+          "Chego as 21h."
+        ],
+        "mediaPath": null,
+        "quotedPreview": null,
+        "mentionsPreview": [],
+        "estimatedDelayMs": 4200,
+        "warnings": [],
+        "expiresAt": 1765000600000
+      }
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "name": "search_limit_zero",
+  "request": {
+    "method": "GET",
+    "url": "/search?q=acao&limit=0&since=1",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "hits": [
+        {
+          "message": {
+            "id": "M5",
+            "chatJid": "120363000000000001@g.us",
+            "senderJid": "123456789012345@lid",
+            "senderName": "Bruno",
+            "fromMe": false,
+            "ts": 1765000004000,
+            "type": "text",
+            "text": "no grupo, acao",
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": false,
+            "mediaState": "none",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Familia <&>",
+          "source": "text",
+          "snippet": "no grupo, «acao»"
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "searchMessages",
+      "args": [
+        {
+          "query": "acao",
+          "limit": 1,
+          "since": 1
+        }
+      ],
+      "result": [
+        {
+          "message": {
+            "id": "M5",
+            "chatJid": "120363000000000001@g.us",
+            "senderJid": "123456789012345@lid",
+            "senderName": "Bruno",
+            "fromMe": false,
+            "ts": 1765000004000,
+            "type": "text",
+            "text": "no grupo, acao",
+            "caption": null,
+            "viewOnce": false,
+            "quotedText": null,
+            "hasMedia": false,
+            "mediaState": "none",
+            "editedAt": null,
+            "deletedAt": null
+          },
+          "chatName": "Familia <&>",
+          "source": "text",
+          "snippet": "no grupo, «acao»"
+        }
+      ]
+    }
+  ]
+}

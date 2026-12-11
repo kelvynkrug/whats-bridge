@@ -1,0 +1,22 @@
+{
+  "name": "dashboard_index",
+  "request": {
+    "method": "GET",
+    "url": "/dashboard/",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=0",
+      "x-trace-id": "<trace>",
+      "accept-ranges": "bytes",
+      "etag": "<weak-etag>"
+    },
+    "body": null,
+    "text": "<17462 bytes>"
+  },
+  "calls": []
+}

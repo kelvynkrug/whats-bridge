@@ -1,0 +1,53 @@
+{
+  "name": "resolve",
+  "request": {
+    "method": "GET",
+    "url": "/contacts/resolve?q=esposa",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "matches": [
+        {
+          "jid": "5551999998888@s.whatsapp.net",
+          "name": "Ana",
+          "alias": "esposa",
+          "maskedNumber": "+55 51 ****-8888",
+          "score": 1,
+          "reason": "alias",
+          "lastContactAt": 1765000002000
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "store",
+      "method": "resolveContact",
+      "args": [
+        "esposa"
+      ],
+      "result": [
+        {
+          "jid": "5551999998888@s.whatsapp.net",
+          "name": "Ana",
+          "alias": "esposa",
+          "maskedNumber": "+55 51 ****-8888",
+          "score": 1,
+          "reason": "alias",
+          "lastContactAt": 1765000002000
+        }
+      ]
+    }
+  ]
+}

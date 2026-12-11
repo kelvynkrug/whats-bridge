@@ -1,0 +1,24 @@
+{
+  "name": "unauthorized",
+  "request": {
+    "method": "GET",
+    "url": "/chats",
+    "headers": {},
+    "body": null
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "UNAUTHORIZED",
+        "message": "token ausente ou inválido"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

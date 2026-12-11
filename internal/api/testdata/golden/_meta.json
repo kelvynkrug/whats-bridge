@@ -1,0 +1,10 @@
+{
+  "token": "golden-token-0123456789",
+  "version": "9.9.9",
+  "account": {
+    "label": "Teste",
+    "description": "conta sintetica",
+    "color": "#2563eb",
+    "tokenPath": "/tmp/x/token"
+  }
+}

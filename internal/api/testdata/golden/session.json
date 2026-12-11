@@ -1,0 +1,47 @@
+{
+  "name": "session",
+  "request": {
+    "method": "GET",
+    "url": "/session",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "state": "open",
+      "me": {
+        "jid": "5551900000000@s.whatsapp.net",
+        "name": "Teste"
+      },
+      "qrDataUrl": null,
+      "since": 1765000000000,
+      "lastError": null
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "wa",
+      "method": "getSessionState",
+      "args": [],
+      "result": {
+        "state": "open",
+        "me": {
+          "jid": "5551900000000@s.whatsapp.net",
+          "name": "Teste"
+        },
+        "qrDataUrl": null,
+        "since": 1765000000000,
+        "lastError": null
+      }
+    }
+  ]
+}

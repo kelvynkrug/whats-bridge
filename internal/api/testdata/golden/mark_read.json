@@ -1,0 +1,33 @@
+{
+  "name": "mark_read",
+  "request": {
+    "method": "POST",
+    "url": "/chats/5551999998888@s.whatsapp.net/read",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "ok": true
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "wa",
+      "method": "markRead",
+      "args": [
+        "5551999998888@s.whatsapp.net"
+      ],
+      "result": null
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "name": "participants_refresh",
+  "request": {
+    "method": "GET",
+    "url": "/groups/120363000000000001%40g.us/participants?refresh=true",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "participants": [
+        {
+          "jid": "123456789012345@lid",
+          "name": "Bruno",
+          "alias": null,
+          "maskedNumber": "+55 51 ****-7777",
+          "isAdmin": true
+        },
+        {
+          "jid": "5551999998888@s.whatsapp.net",
+          "name": "Ana",
+          "alias": "esposa",
+          "maskedNumber": "+55 51 ****-8888",
+          "isAdmin": false
+        }
+      ]
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "wa",
+      "method": "getGroupParticipants",
+      "args": [
+        "120363000000000001@g.us",
+        {
+          "refresh": true
+        }
+      ],
+      "result": []
+    },
+    {
+      "dep": "store",
+      "method": "listGroupMembers",
+      "args": [
+        "120363000000000001@g.us"
+      ],
+      "result": [
+        {
+          "jid": "123456789012345@lid",
+          "name": "Bruno",
+          "alias": null,
+          "maskedNumber": "+55 51 ****-7777",
+          "isAdmin": true
+        },
+        {
+          "jid": "5551999998888@s.whatsapp.net",
+          "name": "Ana",
+          "alias": "esposa",
+          "maskedNumber": "+55 51 ****-8888",
+          "isAdmin": false
+        }
+      ]
+    }
+  ]
+}

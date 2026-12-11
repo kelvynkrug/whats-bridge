@@ -1,0 +1,28 @@
+{
+  "name": "confirm_bad_urgent",
+  "request": {
+    "method": "POST",
+    "url": "/send/confirm",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard",
+      "content-type": "application/json"
+    },
+    "body": "{\"confirmToken\":\"tok\",\"urgent\":\"sim\"}"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "error": {
+        "code": "VALIDATION",
+        "message": "\"urgent\" precisa ser booleano"
+      }
+    },
+    "text": null
+  },
+  "calls": []
+}

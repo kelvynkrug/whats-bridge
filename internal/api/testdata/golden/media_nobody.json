@@ -1,0 +1,54 @@
+{
+  "name": "media_nobody",
+  "request": {
+    "method": "POST",
+    "url": "/media/M3",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "messageId": "M3",
+      "kind": "audio",
+      "mime": "audio/ogg",
+      "path": "/m/M3.ogg",
+      "bytes": 1234,
+      "durationMs": 5000,
+      "transcript": "acao",
+      "framePaths": [],
+      "viewOnce": false,
+      "error": null
+    },
+    "text": null
+  },
+  "calls": [
+    {
+      "dep": "media",
+      "method": "materialize",
+      "args": [
+        "M3",
+        {}
+      ],
+      "result": {
+        "messageId": "M3",
+        "kind": "audio",
+        "mime": "audio/ogg",
+        "path": "/m/M3.ogg",
+        "bytes": 1234,
+        "durationMs": 5000,
+        "transcript": "acao",
+        "framePaths": [],
+        "viewOnce": false,
+        "error": null
+      }
+    }
+  ]
+}

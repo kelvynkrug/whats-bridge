@@ -1,0 +1,26 @@
+{
+  "name": "not_found_route",
+  "request": {
+    "method": "GET",
+    "url": "/nope",
+    "headers": {
+      "authorization": "Bearer golden-token-0123456789",
+      "x-wa-agent": "dashboard"
+    },
+    "body": null
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json; charset=utf-8",
+      "x-trace-id": "<trace>"
+    },
+    "body": {
+      "message": "Route GET:/nope not found",
+      "error": "Not Found",
+      "statusCode": 404
+    },
+    "text": null
+  },
+  "calls": []
+}
