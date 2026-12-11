@@ -28,7 +28,8 @@ import (
 	"github.com/kelvynkrug/whats-bridge/web"
 )
 
-// DashboardAgent is the agent the dashboard identifies as; its calls stay out of metrics.
+// DashboardAgent is the agent the dashboard identifies as. Its polling stays out of the
+// metrics; what it does on the send gate is recorded like any other agent's.
 const DashboardAgent = "dashboard"
 
 const (
@@ -144,12 +145,13 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.http.Shutdown(ctx)
 }
 
-// ShouldRecordCall says whether a call goes into the metrics. Left out: the dashboard
-// itself (it polls every 10s), its static files, the healthcheck and the /events stream
-// (a long connection would count as a slow call).
+// ShouldRecordCall says whether a call goes into the metrics. Left out: what the
+// dashboard reads (it polls every 10s), its static files, the healthcheck and the /events
+// stream (a long connection would count as a slow call). The dashboard's calls to the send
+// gate are recorded: a human sending from it is usage like an agent's.
 func ShouldRecordCall(route, agent string) bool {
 	if agent == DashboardAgent {
-		return false
+		return strings.HasPrefix(route, "/send/") || strings.HasPrefix(route, "/gate/drafts/")
 	}
 	if route == "/health" || route == "/events" {
 		return false

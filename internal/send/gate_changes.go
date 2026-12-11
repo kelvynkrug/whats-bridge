@@ -7,6 +7,7 @@ import (
 
 	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/store"
 )
 
 // DraftEdit creates a draft that edits a text message the user sent (up to 15 minutes
@@ -257,14 +258,40 @@ func (g *Gate) Discard(ctx context.Context, token, agent string) (bool, error) {
 // DiscardByID discards a draft by its dashboard id (DraftIDFor), without exposing the
 // confirm token.
 func (g *Gate) DiscardByID(ctx context.Context, id, agent string) (bool, error) {
-	drafts, err := g.store.ListPendingDrafts(g.nowMs())
+	d, err := g.pendingDraftByID(id)
 	if err != nil {
 		return false, err
 	}
+	return g.Discard(ctx, d.ConfirmToken, agent)
+}
+
+// pendingDraftByID finds a pending draft by its dashboard id (DraftIDFor).
+func (g *Gate) pendingDraftByID(id string) (store.DraftRecord, error) {
+	drafts, err := g.store.ListPendingDrafts(g.nowMs())
+	if err != nil {
+		return store.DraftRecord{}, err
+	}
 	for _, d := range drafts {
 		if DraftIDFor(d.ConfirmToken) == id {
-			return g.Discard(ctx, d.ConfirmToken, agent)
+			return d, nil
 		}
 	}
-	return false, apperr.NotFound("DRAFT_NOT_FOUND", "draft not found or already expired")
+	return store.DraftRecord{}, apperr.NotFound("DRAFT_NOT_FOUND", "draft not found or already expired")
+}
+
+// ConfirmByID confirms a send draft by its dashboard id (DraftIDFor), whoever created it.
+// It is the human approving in the dashboard: the checks are the ones of Confirm, and
+// agent (the dashboard) is recorded as who confirmed. Edit and delete drafts are refused
+// with WRONG_DRAFT_ACTION, like on Confirm. The audit event also says which draft it was
+// and who wrote it, so "agent X drafted, the dashboard approved" can be traced.
+func (g *Gate) ConfirmByID(ctx context.Context, id string, urgent bool, acknowledge []string, agent string) (string, int64, error) {
+	d, err := g.pendingDraftByID(id)
+	if err != nil {
+		return "", 0, err
+	}
+	approval := map[string]any{"draftId": id}
+	if d.Agent != nil {
+		approval["draftedBy"] = *d.Agent
+	}
+	return g.confirm(ctx, d.ConfirmToken, urgent, acknowledge, agent, approval)
 }

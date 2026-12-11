@@ -385,6 +385,11 @@ func (f goldenGate) DiscardByID(ctx context.Context, id, agent string) (bool, er
 	return out.Discarded, err
 }
 
+// ConfirmByID has no golden case: the route did not exist in the original server.
+func (f goldenGate) ConfirmByID(context.Context, string, bool, []string, string) (string, int64, error) {
+	return "", 0, errors.New("unexpected ConfirmByID in a golden case")
+}
+
 func (f goldenGate) Cancel(ctx context.Context, sendID string) (bool, string, error) {
 	f.r.trace(ctx)
 	c := f.r.take("gate", "cancel", sendID, callCtx(AgentFrom(ctx)))

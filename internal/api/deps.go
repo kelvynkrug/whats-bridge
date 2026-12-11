@@ -46,6 +46,8 @@ type Gate interface {
 	ConfirmChange(ctx context.Context, token string, action domain.DraftAction, agent string) (domain.MessageChangeDone, error)
 	Discard(ctx context.Context, token, agent string) (bool, error)
 	DiscardByID(ctx context.Context, id, agent string) (bool, error)
+	// ConfirmByID confirms a send draft by its dashboard id, with the checks of Confirm.
+	ConfirmByID(ctx context.Context, id string, urgent bool, acknowledge []string, agent string) (sendID string, etaMs int64, err error)
 	Cancel(ctx context.Context, sendID string) (cancelled bool, stage string, err error)
 	Snapshot(ctx context.Context) (domain.GateSnapshot, error)
 	// CheckNotBlocked returns the BLOCKED error when jid is on the blocklist.

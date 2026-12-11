@@ -59,7 +59,10 @@
     eventsCtl: null,
     eventsRetry: null,
     mockFeed: null,
-    pendingInstances: null
+    pendingInstances: null,
+    dataAt: 0,
+    draftAcks: {},
+    draftBusy: {}
   };
 
   // ---------------------------------------------------------------- utils
@@ -158,9 +161,9 @@
     var parts = jid.split('@');
     var local = (parts[0] || '').split(':')[0];
     var domain = parts[1] || '';
-    if (domain === 'g.us') return 'group';
+    if (domain === 'g.us') return t('phone.group');
     if (domain === 'broadcast' || domain === 'newsletter') return domain;
-    if (domain !== 's.whatsapp.net' && domain !== 'c.us') return 'no number';
+    if (domain !== 's.whatsapp.net' && domain !== 'c.us') return t('phone.none');
     var digits = local.replace(/\D/g, '');
     if (digits.length <= 4) return '****' + digits;
     var area = digits.length >= 10 ? digits.slice(2, 4) : '';
@@ -247,6 +250,7 @@
         if (!res.ok) {
           var err = new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
           err.code = (data && data.error && data.error.code) || 'HTTP_ERROR';
+          err.detail = (data && data.error && data.error.detail) || null;
           err.http = true;
           throw err;
         }
@@ -457,6 +461,7 @@
     if (state.inFlight) { state.refreshQueued = true; return; }
     state.inFlight = true;
     state.nextRefreshAt = Date.now() + REFRESH_MS;
+    var startedAt = Date.now();
     Promise.all([
       apiFetch('/metrics/summary?window=' + state.windowMs),
       apiFetch(callsPath()),
@@ -474,8 +479,10 @@
         gate: r[4] || { drafts: [], sends: [] },
         status: r[5] || {}
       };
+      state.dataAt = startedAt;
       if (!identityLoaded) loadIdentity();
       renderAll();
+      refreshInbox();
       loadInstances();
       state.lastUpdated = Date.now();
       startEvents();
@@ -537,6 +544,7 @@
     renderPairing(d.session, d.status);
     renderDrafts(d.gate);
     renderSends(d.gate);
+    syncThreadWithGate(d.gate);
     renderFeed();
     renderKpis(d.summary);
     renderChart(d.summary, d.gate);
@@ -625,12 +633,82 @@
 
   var WARNING_CLASS = { NEVER_CONTACTED: 'warn', QUIET_HOURS: 'warn', GROUP_CHAT: '', LARGE_TEXT: '' };
 
+  var GATE_ERRORS = {
+    CONFIRMATION_REQUIRED: true, DRAFT_ALREADY_PENDING: true, DRAFT_NOT_FOUND: true, BLOCKED: true,
+    SHUTTING_DOWN: true, WRONG_DRAFT_ACTION: true, VALIDATION: true, INTERNAL: true,
+    GROUP_NOT_SYNCED: true, MEDIA_NOT_FOUND: true, MEDIA_PATH_FORBIDDEN: true
+  };
+  var RATE_SCOPES = { hour: true, day: true, chat: true, new_contacts: true, whatsapp_quota: true };
+
+  function appendWarningChips(chips, warnings) {
+    (warnings || []).forEach(function (w) {
+      var known = WARNING_CLASS[w] != null;
+      chips.appendChild(el('span', 'chip ' + (known ? WARNING_CLASS[w] : ''), known ? t('warning.' + w) : w));
+    });
+  }
+
+  /** What to tell the human, and what to do next, when the gate refuses a draft or a confirm. */
+  function gateErrorText(err) {
+    if (!err || !err.http) return t('gateerr.offline');
+    var detail = err.detail || {};
+    if (err.code === 'RATE_LIMITED') {
+      var scope = RATE_SCOPES[detail.scope] ? detail.scope : 'other';
+      return t('gateerr.RATE_LIMITED.' + scope, { time: mmss(detail.retryAfterMs || 0), msg: err.message });
+    }
+    return GATE_ERRORS[err.code]
+      ? t('gateerr.' + err.code, { msg: err.message })
+      : t('gateerr.other', { code: err.code, msg: err.message });
+  }
+
+  /** An expired token sends the human back to the login; reports whether that happened. */
+  function authFailed(err) {
+    if (!err || err.code !== 'UNAUTHORIZED') return false;
+    showAuthScreen(t('auth.invalid'));
+    return true;
+  }
+
+  var ACKS = [['NEVER_CONTACTED', 'gate.ackNever'], ['QUIET_HOURS', 'gate.ackQuiet']];
+
+  /**
+   * The extra confirmations a draft asks for (first contact, quiet hours), as checkboxes
+   * the human ticks before the confirm button unlocks. `ticks` keeps them across renders.
+   */
+  function confirmExtras(warnings, ticks, onChange) {
+    var needed = ACKS.filter(function (a) { return (warnings || []).indexOf(a[0]) !== -1; });
+    var box = el('div', 'checks');
+    needed.forEach(function (a) {
+      var label = el('label', 'check');
+      var cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = !!ticks[a[0]];
+      cb.addEventListener('change', function () { ticks[a[0]] = cb.checked; onChange(); });
+      label.appendChild(cb);
+      label.appendChild(el('span', '', t(a[1])));
+      box.appendChild(label);
+    });
+    var has = function (code) { return needed.some(function (a) { return a[0] === code; }) && !!ticks[code]; };
+    return {
+      node: needed.length ? box : null,
+      ready: function () { return needed.every(function (a) { return !!ticks[a[0]]; }); },
+      body: function () {
+        var body = {};
+        if (has('QUIET_HOURS')) body.urgent = true;
+        if (has('NEVER_CONTACTED')) body.acknowledge = ['NEVER_CONTACTED'];
+        return body;
+      }
+    };
+  }
+
   function renderDrafts(gate) {
     var drafts = (gate && gate.drafts) || [];
     var box = $('drafts');
     clear(box);
     setEmpty('panel-drafts', drafts.length === 0);
     var ttl = (gate && gate.draftTtlMs) || 300000;
+    var live = {};
+    drafts.forEach(function (d) { live[d.id] = state.draftAcks[d.id] || {}; });
+    state.draftAcks = live;
+    Object.keys(state.draftBusy).forEach(function (id) { if (!live[id]) delete state.draftBusy[id]; });
     drafts.forEach(function (d) {
       var it = el('div', 'item');
       var top = el('div', 'item-top');
@@ -648,12 +726,15 @@
         mc.appendChild(document.createTextNode(d.mediaPath.split('/').pop()));
         chips.appendChild(mc);
       }
-      (d.warnings || []).forEach(function (w) {
-        var known = WARNING_CLASS[w] != null;
-        chips.appendChild(el('span', 'chip ' + (known ? WARNING_CLASS[w] : ''), known ? t('warning.' + w) : w));
-      });
+      appendWarningChips(chips, d.warnings);
       if (d.mentions) chips.appendChild(el('span', 'chip', tn('drafts.mentions', d.mentions)));
       if (chips.childNodes.length) it.appendChild(chips);
+
+      var sendDraft = !d.action || d.action === 'send';
+      var acks = state.draftAcks[d.id] || (state.draftAcks[d.id] = {});
+      var busy = function () { return !!state.draftBusy[d.id]; };
+      var extras = confirmExtras(sendDraft ? d.warnings : [], acks, function () { approve.disabled = busy() || !extras.ready(); });
+      if (extras.node) it.appendChild(extras.node);
 
       var foot = el('div', 'item-foot');
       var bar = el('div', 'bar');
@@ -663,18 +744,38 @@
       var left = el('span', 'mono muted-note');
       foot.appendChild(left);
       var discard = el('button', 'btn sm danger', t('drafts.discard'));
+      discard.disabled = busy();
       discard.addEventListener('click', function () {
+        state.draftBusy[d.id] = true;
         discard.disabled = true;
+        approve.disabled = true;
         apiFetch('/gate/drafts/' + encodeURIComponent(d.id) + '/discard', { method: 'POST' }).then(function () {
           toast(t('drafts.discarded'));
           refreshAll();
         }, function (err) {
-          discard.disabled = false;
+          delete state.draftBusy[d.id];
           toast(err.code === 'DRAFT_NOT_FOUND' ? t('drafts.gone') : t('drafts.discardFailed', { msg: err.message }));
           refreshAll();
         });
       });
       foot.appendChild(discard);
+      var approve = el('button', 'btn sm primary', t('drafts.approve'));
+      approve.disabled = busy() || !extras.ready();
+      approve.addEventListener('click', function () {
+        state.draftBusy[d.id] = true;
+        approve.disabled = true;
+        discard.disabled = true;
+        apiFetch('/gate/drafts/' + encodeURIComponent(d.id) + '/confirm', { method: 'POST', body: extras.body() }).then(function () {
+          toast(t('drafts.approved'));
+          refreshAll();
+        }, function (err) {
+          delete state.draftBusy[d.id];
+          if (authFailed(err)) return;
+          toast(gateErrorText(err));
+          refreshAll();
+        });
+      });
+      if (sendDraft) foot.appendChild(approve);
       it.appendChild(foot);
       it.dataset.expires = String(d.expiresAt);
       it.dataset.ttl = String(ttl);
@@ -686,7 +787,7 @@
 
   function updateCountdowns() {
     var now = Date.now();
-    Array.prototype.forEach.call($('drafts').querySelectorAll('.item'), function (it) {
+    Array.prototype.forEach.call(document.querySelectorAll('.item[data-expires]'), function (it) {
       var left = Number(it.dataset.expires) - now;
       var ttl = Number(it.dataset.ttl) || 300000;
       var bar = it.querySelector('.bar');
@@ -745,7 +846,7 @@
     if (state.paused || state.eventsCtl || state.offline) return;
     if (MOCK) {
       if (!state.mockFeed && MOCK !== 'empty') {
-        state.mockFeed = window.WA_MOCK.startFeed(function (p) { addFeedItem(p.message, p.chatName, true); });
+        state.mockFeed = window.WA_MOCK.startFeed(onLiveMessage);
       }
       return;
     }
@@ -796,9 +897,14 @@
     });
     if (type !== 'message' || !data) return;
     try {
-      var payload = JSON.parse(data);
-      addFeedItem(payload.message, payload.chatName, true);
+      onLiveMessage(JSON.parse(data));
     } catch (e) { /* frame malformado: ignora */ }
+  }
+
+  function onLiveMessage(payload) {
+    if (!payload || !payload.message) return;
+    addFeedItem(payload.message, payload.chatName, true);
+    inboxOnMessage(payload.message);
   }
 
   function addFeedItem(message, chatName, fresh) {
@@ -809,6 +915,13 @@
   }
 
   var MEDIA_ICON = { audio: 'i-mic', image: 'i-image', video: 'i-media', document: 'i-file', sticker: 'i-image' };
+
+  /** The one-line content of a message: its text, or the media icon with caption or kind. */
+  function fillPreview(node, m) {
+    var mediaIcon = MEDIA_ICON[m.type];
+    if (mediaIcon) node.appendChild(icon(mediaIcon));
+    node.appendChild(el('span', '', mediaIcon ? (m.caption || t('media.' + m.type)) : (m.text || '[' + m.type + ']')));
+  }
 
   function renderFeed() {
     var ul = $('feed');
@@ -826,16 +939,463 @@
       if (isGroup(m.chatJid) && m.senderName) l1.appendChild(el('span', 'sender', m.senderName));
       meta.appendChild(l1);
       var pv = el('div', 'preview');
-      var mediaIcon = MEDIA_ICON[m.type];
-      if (mediaIcon) pv.appendChild(icon(mediaIcon));
-      var text = mediaIcon ? (m.caption || t('media.' + m.type)) : (m.text || '[' + m.type + ']');
-      pv.appendChild(el('span', '', text));
+      fillPreview(pv, m);
       meta.appendChild(pv);
       li.appendChild(meta);
       var when = el('time', '', relTime(m.ts));
       when.dataset.ts = String(m.ts);
       li.appendChild(when);
       ul.appendChild(li);
+    });
+  }
+
+  // ------------------------------------------------------------------ unread
+
+  /*
+   * Unread chats on the left, the open conversation on the right. Opening a chat never
+   * marks it as read: that is the explicit button. A reply goes through the same gate the
+   * agents use: /send/draft, the preview, and only then /send/confirm.
+   */
+  var INBOX_MAX = 20;
+  var THREAD_MAX = 30;
+  var inbox = {
+    chats: [],
+    previews: {},
+    open: null,
+    messages: null,
+    signature: null,
+    loadSeq: 0,
+    media: {},
+    draft: null,
+    draftAt: 0,
+    acks: {},
+    sendId: null,
+    sendAt: 0,
+    busy: false,
+    reloadTimer: null,
+    reloadOpen: false
+  };
+
+  function refreshInbox() {
+    loadInbox();
+    if (inbox.open) loadThread();
+  }
+
+  function loadInbox() {
+    apiFetch('/chats?only_unread=true&limit=' + INBOX_MAX).then(function (res) {
+      inbox.chats = (res && res.chats) || [];
+      renderInboxList();
+      inbox.chats.forEach(loadPreview);
+    }, function () { /* the main refresh already reports a daemon that is down */ });
+  }
+
+  /** The last message of a chat, fetched once per new message and kept for the list. */
+  function loadPreview(chat) {
+    var known = inbox.previews[chat.jid];
+    if (!chat.lastMessageAt || (known && known.at >= chat.lastMessageAt)) return;
+    inbox.previews[chat.jid] = { at: chat.lastMessageAt, message: known ? known.message : null };
+    apiFetch('/messages?chat=' + encodeURIComponent(chat.jid) + '&limit=1').then(function (res) {
+      var last = res && res.messages && res.messages[0];
+      if (!last) return;
+      inbox.previews[chat.jid] = { at: Math.max(chat.lastMessageAt, last.ts), message: last };
+      renderInboxList();
+    }, function () { delete inbox.previews[chat.jid]; });
+  }
+
+  function inboxOnMessage(message) {
+    inbox.previews[message.chatJid] = { at: message.ts, message: message };
+    if (inbox.open && inbox.open.jid === message.chatJid) inbox.reloadOpen = true;
+    clearTimeout(inbox.reloadTimer);
+    inbox.reloadTimer = setTimeout(function () {
+      var reload = inbox.reloadOpen;
+      inbox.reloadOpen = false;
+      loadInbox();
+      if (reload && inbox.open) loadThread();
+    }, 400);
+  }
+
+  function renderInboxList() {
+    var ul = $('inbox-list');
+    var focused = document.activeElement && ul.contains(document.activeElement) ? document.activeElement.dataset.jid : null;
+    clear(ul);
+    var list = inbox.chats.slice();
+    if (inbox.open && !list.some(function (c) { return c.jid === inbox.open.jid; })) list.unshift(inbox.open);
+    setEmpty('panel-inbox', list.length === 0);
+    list.forEach(function (c) {
+      var title = chatLabel(c.phoneJid || c.jid, c.name);
+      var li = el('li');
+      var btn = el('button', 'inbox-chat');
+      btn.type = 'button';
+      btn.dataset.jid = c.jid;
+      if (inbox.open && inbox.open.jid === c.jid) btn.setAttribute('aria-current', 'true');
+      btn.appendChild(el('span', 'avatar', initials(title)));
+      var meta = el('span', 'meta');
+      var l1 = el('span', 'line1');
+      l1.appendChild(el('span', 'chat', title));
+      if (c.lastMessageAt) {
+        var when = el('time', '', relTime(c.lastMessageAt));
+        when.dataset.ts = String(c.lastMessageAt);
+        l1.appendChild(when);
+      }
+      meta.appendChild(l1);
+      var pv = el('span', 'preview');
+      var last = (inbox.previews[c.jid] || {}).message;
+      if (last) fillPreview(pv, last);
+      meta.appendChild(pv);
+      btn.appendChild(meta);
+      if (c.unreadCount > 0) {
+        var badge = el('span', 'badge', c.unreadCount > 99 ? '99+' : String(c.unreadCount));
+        badge.setAttribute('aria-label', tn('inbox.unread', c.unreadCount));
+        btn.appendChild(badge);
+      }
+      btn.addEventListener('click', function () { openThread(c); });
+      li.appendChild(btn);
+      ul.appendChild(li);
+      if (focused === c.jid) btn.focus();
+    });
+  }
+
+  function openThread(chat) {
+    if (inbox.open && inbox.open.jid === chat.jid) return;
+    inbox.open = { jid: chat.jid, phoneJid: chat.phoneJid || null, name: chat.name || null, isGroup: !!chat.isGroup, unreadCount: 0, lastMessageAt: chat.lastMessageAt || null };
+    resetThread();
+    renderInboxList();
+    renderThread();
+    loadThread();
+  }
+
+  function closeThread() {
+    inbox.open = null;
+    resetThread();
+    renderInboxList();
+    renderThread();
+  }
+
+  /** A preview left behind stays pending in the gate, in the awaiting approval panel. */
+  function resetThread() {
+    inbox.loadSeq++;
+    inbox.messages = null;
+    inbox.signature = null;
+    inbox.draft = null;
+    inbox.acks = {};
+    inbox.sendId = null;
+    inbox.busy = false;
+    $('reply-text').value = '';
+    setThreadError('');
+  }
+
+  function setThreadError(text) {
+    var box = $('thread-error');
+    box.textContent = text;
+    box.classList.toggle('hidden', !text);
+  }
+
+  function loadThread() {
+    var chat = inbox.open;
+    var seq = ++inbox.loadSeq;
+    apiFetch('/messages?chat=' + encodeURIComponent(chat.jid) + '&limit=' + THREAD_MAX).then(function (res) {
+      if (seq !== inbox.loadSeq) return;
+      var messages = ((res && res.messages) || []).slice().reverse();
+      var signature = messages.map(function (m) { return [m.id, m.editedAt, m.deletedAt, m.mediaState].join(':'); }).join('|');
+      if (signature === inbox.signature) return;
+      // Someone reading older messages keeps their place when a new one arrives.
+      var ol = $('thread-messages');
+      var follow = !inbox.messages || ol.scrollHeight - ol.scrollTop - ol.clientHeight < 40;
+      inbox.messages = messages;
+      inbox.signature = signature;
+      renderThreadMessages(follow);
+    }, function (err) {
+      if (seq !== inbox.loadSeq || authFailed(err) || inbox.messages) return;
+      var ol = $('thread-messages');
+      clear(ol);
+      ol.appendChild(el('li', 'note', err && err.http ? t('inbox.loadFailed', { msg: err.message }) : t('daemon.downDot')));
+    });
+  }
+
+  function renderThread() {
+    var chat = inbox.open;
+    $('thread-empty').classList.toggle('hidden', !!chat);
+    $('thread-view').classList.toggle('hidden', !chat);
+    if (!chat) return;
+    $('thread-name').textContent = chatLabel(chat.phoneJid || chat.jid, chat.name);
+    $('thread-num').textContent = chat.name ? maskPhone(chat.phoneJid || chat.jid) : '';
+    renderThreadMessages(true);
+    renderThreadDraft();
+  }
+
+  function renderThreadMessages(toEnd) {
+    var ol = $('thread-messages');
+    var keep = ol.scrollTop;
+    clear(ol);
+    if (!inbox.messages) { ol.appendChild(el('li', 'note', t('inbox.loading'))); return; }
+    if (!inbox.messages.length) { ol.appendChild(el('li', 'note', t('inbox.noMessages'))); return; }
+    inbox.messages.forEach(function (m) { ol.appendChild(messageNode(m)); });
+    ol.scrollTop = toEnd ? ol.scrollHeight : keep;
+  }
+
+  /** One message of the conversation. Everything from the daemon enters through textContent. */
+  function messageNode(m) {
+    var li = el('li', 'msg' + (m.fromMe ? ' me' : ''));
+    var head = el('div', 'msg-head');
+    var who = m.fromMe ? t('inbox.you') : (inbox.open.isGroup ? (m.senderName || maskPhone(m.senderPhoneJid || m.senderJid)) : '');
+    if (who) head.appendChild(el('span', 'who', who));
+    head.appendChild(el('time', '', fmtDayTime(m.ts)));
+    if (m.editedAt && !m.deletedAt) head.appendChild(el('span', '', t('inbox.edited')));
+    if (m.viewOnce) head.appendChild(el('span', '', t('inbox.viewOnce')));
+    li.appendChild(head);
+
+    var bubble = el('div', 'bubble');
+    if (m.deletedAt) {
+      bubble.classList.add('gone');
+      bubble.textContent = t('inbox.deleted');
+      li.appendChild(bubble);
+      return li;
+    }
+    if (m.quotedText) bubble.appendChild(el('div', 'quote', m.quotedText));
+    var body = el('div', 'body');
+    fillPreview(body, m);
+    bubble.appendChild(body);
+    li.appendChild(bubble);
+
+    if (m.hasMedia && (m.type === 'audio' || m.type === 'video')) {
+      var media = inbox.media[m.id] || {};
+      if (media.transcript != null) {
+        li.appendChild(el('div', 'transcript', media.transcript || t('inbox.transcriptEmpty')));
+      } else {
+        var btn = el('button', 'link', media.loading ? t('inbox.transcribing') : t('inbox.transcribe'));
+        btn.type = 'button';
+        btn.disabled = !!media.loading;
+        btn.addEventListener('click', function () { transcribe(m.id); });
+        li.appendChild(btn);
+      }
+    }
+    return li;
+  }
+
+  /** Materializes the media of a message to read its transcript. Local transcription is slow. */
+  function transcribe(messageId) {
+    inbox.media[messageId] = { loading: true };
+    renderThreadMessages(false);
+    apiFetch('/media/' + encodeURIComponent(messageId), { method: 'POST', body: { transcribe: true } }).then(function (res) {
+      if (res && res.transcript != null) {
+        inbox.media[messageId] = { transcript: res.transcript };
+      } else {
+        delete inbox.media[messageId];
+        toast(t('inbox.mediaFailed', { msg: (res && res.error) || '-' }));
+      }
+      if (inbox.messages) renderThreadMessages(false);
+    }, function (err) {
+      delete inbox.media[messageId];
+      if (authFailed(err)) return;
+      toast(t('inbox.mediaFailed', { msg: err && err.http ? err.message : t('daemon.downDot') }));
+      if (inbox.messages) renderThreadMessages(false);
+    });
+  }
+
+  function markThreadRead() {
+    var chat = inbox.open;
+    var btn = $('thread-read');
+    btn.disabled = true;
+    apiFetch('/chats/' + encodeURIComponent(chat.jid) + '/read', { method: 'POST' }).then(function () {
+      btn.disabled = false;
+      toast(t('inbox.marked'));
+      loadInbox();
+    }, function (err) {
+      btn.disabled = false;
+      if (authFailed(err)) return;
+      toast(t('inbox.markFailed', { msg: err && err.http ? err.message : t('daemon.downDot') }));
+    });
+  }
+
+  /** Step one of a reply: ask the gate for a draft and show its preview. Nothing is sent. */
+  function previewReply() {
+    var text = $('reply-text').value;
+    if (!text.trim() || inbox.busy || inbox.draft || inbox.sendId) return;
+    var chat = inbox.open;
+    inbox.busy = true;
+    setThreadError('');
+    renderThreadDraft();
+    apiFetch('/send/draft', { method: 'POST', body: { to: chat.jid, text: text } }).then(function (draft) {
+      if (inbox.open !== chat) return;
+      inbox.busy = false;
+      inbox.draft = draft;
+      inbox.draftAt = Date.now();
+      inbox.acks = {};
+      renderThreadDraft();
+      refreshAll();
+    }, function (err) {
+      if (inbox.open !== chat) return;
+      inbox.busy = false;
+      renderThreadDraft();
+      if (authFailed(err)) return;
+      setThreadError(gateErrorText(err));
+    });
+  }
+
+  /** Step two: the explicit confirm. Only here does the message go out. */
+  function confirmReply(body) {
+    var chat = inbox.open;
+    var draft = inbox.draft;
+    inbox.busy = true;
+    setThreadError('');
+    renderThreadDraft();
+    body.confirmToken = draft.confirmToken;
+    apiFetch('/send/confirm', { method: 'POST', body: body }).then(function (res) {
+      if (inbox.open !== chat) return;
+      inbox.busy = false;
+      inbox.draft = null;
+      inbox.sendId = res && res.sendId;
+      inbox.sendAt = Date.now();
+      $('reply-text').value = '';
+      renderThreadDraft();
+      toast(t('inbox.queued'));
+      refreshAll();
+    }, function (err) {
+      if (inbox.open !== chat) return;
+      inbox.busy = false;
+      if (err && err.code === 'DRAFT_NOT_FOUND') inbox.draft = null;
+      renderThreadDraft();
+      if (authFailed(err)) return;
+      setThreadError(gateErrorText(err));
+    });
+  }
+
+  function discardReply() {
+    var chat = inbox.open;
+    var draft = inbox.draft;
+    inbox.busy = true;
+    renderThreadDraft();
+    var done = function () {
+      if (inbox.open !== chat) return;
+      inbox.busy = false;
+      inbox.draft = null;
+      renderThreadDraft();
+      refreshAll();
+    };
+    apiFetch('/send/discard', { method: 'POST', body: { confirmToken: draft.confirmToken } }).then(function () {
+      toast(t('inbox.discarded'));
+      done();
+    }, function (err) {
+      if (err && err.code === 'DRAFT_NOT_FOUND') { done(); return; }
+      if (inbox.open === chat) { inbox.busy = false; renderThreadDraft(); }
+      if (authFailed(err)) return;
+      setThreadError(gateErrorText(err));
+    });
+  }
+
+  function cancelReply() {
+    var sendId = inbox.sendId;
+    apiFetch('/send/cancel', { method: 'POST', body: { sendId: sendId } }).then(function (res) {
+      toast(res && res.cancelled ? t('sends.cancelled') : t('sends.finished'));
+      refreshAll();
+    }, function (err) {
+      if (authFailed(err)) return;
+      toast(t('sends.cancelFailed', { msg: err && err.http ? err.message : t('daemon.downDot') }));
+    });
+  }
+
+  /** The preview the agents get (bubbles, warnings, masked number, delay) or the send in progress. */
+  function renderThreadDraft() {
+    var box = $('thread-draft');
+    clear(box);
+    var d = inbox.draft;
+    box.classList.toggle('hidden', !d && !inbox.sendId);
+    $('composer').classList.toggle('hidden', !!d || !!inbox.sendId);
+    $('reply-preview').disabled = inbox.busy;
+    $('reply-text').disabled = inbox.busy;
+
+    if (!d) {
+      if (!inbox.sendId) return;
+      var sending = el('div', 'item');
+      var row = el('div', 'item-foot');
+      row.appendChild(el('span', 'muted-note', t('inbox.sending')));
+      var cancel = el('button', 'btn sm danger end', t('sends.cancel'));
+      cancel.type = 'button';
+      cancel.addEventListener('click', cancelReply);
+      row.appendChild(cancel);
+      sending.appendChild(row);
+      box.appendChild(sending);
+      return;
+    }
+
+    var it = el('div', 'item');
+    var top = el('div', 'item-top');
+    top.appendChild(el('span', 'name', t('inbox.previewTitle')));
+    top.appendChild(el('span', 'num', d.resolvedName ? t('inbox.previewTo', { name: d.resolvedName }) + ' · ' + d.maskedNumber : t('inbox.previewTo', { name: d.maskedNumber })));
+    it.appendChild(top);
+    (d.bubbles || []).forEach(function (b) { it.appendChild(el('div', 'bubble', b)); });
+    var chips = el('div', 'chips');
+    appendWarningChips(chips, d.warnings);
+    if (chips.childNodes.length) it.appendChild(chips);
+    it.appendChild(el('div', 'delay', t('inbox.delay', { time: mmss(d.estimatedDelayMs || 0) })));
+
+    var extras = confirmExtras(d.warnings, inbox.acks, function () { confirm.disabled = inbox.busy || !extras.ready(); });
+    if (extras.node) it.appendChild(extras.node);
+
+    var foot = el('div', 'item-foot');
+    var bar = el('div', 'bar');
+    bar.appendChild(el('i'));
+    foot.appendChild(bar);
+    foot.appendChild(el('span', 'mono muted-note'));
+    var discard = el('button', 'btn sm danger', t('drafts.discard'));
+    discard.type = 'button';
+    discard.disabled = inbox.busy;
+    discard.addEventListener('click', discardReply);
+    foot.appendChild(discard);
+    var confirm = el('button', 'btn sm primary', t('inbox.confirm'));
+    confirm.type = 'button';
+    confirm.disabled = inbox.busy || !extras.ready();
+    confirm.addEventListener('click', function () { confirmReply(extras.body()); });
+    foot.appendChild(confirm);
+    it.appendChild(foot);
+    it.dataset.expires = String(d.expiresAt);
+    it.dataset.ttl = String(Math.max(1, d.expiresAt - inbox.draftAt));
+    box.appendChild(it);
+    updateCountdowns();
+  }
+
+  /**
+   * Keeps the open conversation in step with the gate. A preview that is no longer pending
+   * (approved or discarded elsewhere, or expired) goes away, and so does the "sending" line
+   * once the send finishes. Only a snapshot asked for after the action counts.
+   */
+  var SEND_ENDED = { 'send.completed': true, 'send.failed': true, 'send.cancelled': true };
+
+  function syncThreadWithGate(gate) {
+    if (!inbox.open) return;
+    var changed = false;
+    if (inbox.draft && !inbox.busy && state.dataAt > inbox.draftAt) {
+      var pending = ((gate && gate.drafts) || []).some(function (d) { return d.chatJid === inbox.draft.chatJid; });
+      if (!pending) { inbox.draft = null; changed = true; }
+    }
+    if (inbox.sendId && state.dataAt > inbox.sendAt) {
+      var sendId = inbox.sendId;
+      var running = ((gate && gate.sends) || []).some(function (s) { return s.sendId === sendId; });
+      if (!running) {
+        // A send that failed must not just vanish from the conversation. The audit is
+        // fetched next to the gate and may be one refresh behind: wait for the event that
+        // ends the send, for a few refreshes at most.
+        var ended = ((state.data && state.data.audit) || []).filter(function (ev) {
+          return SEND_ENDED[ev.action] && ev.detail && ev.detail.sendId === sendId;
+        })[0];
+        inbox.sendMisses = ended ? 0 : (inbox.sendMisses || 0) + 1;
+        if (ended || inbox.sendMisses >= 3) {
+          if (ended && ended.action === 'send.failed') setThreadError(t('inbox.sendFailed', { msg: String(ended.detail.error || '-') }));
+          inbox.sendId = null;
+          inbox.sendMisses = 0;
+          changed = true;
+        }
+      }
+    }
+    if (changed) renderThreadDraft();
+  }
+
+  function bindInbox() {
+    $('thread-read').addEventListener('click', markThreadRead);
+    $('thread-close').addEventListener('click', closeThread);
+    $('composer').addEventListener('submit', function (ev) { ev.preventDefault(); previewReply(); });
+    $('reply-text').addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); previewReply(); }
     });
   }
 
@@ -1020,7 +1580,7 @@
   // ------------------------------------------------------- agentes e tools
 
   function renderAgents(summary) {
-    var agents = ((summary && summary.byAgent) || []).filter(function (a) { return a.agent !== AGENT; });
+    var agents = ((summary && summary.byAgent) || []).filter(function (a) { return a.agent !== AGENT || a.calls > 0; });
     var box = $('agents');
     clear(box);
     setEmpty('panel-agents', agents.length === 0);
@@ -1330,8 +1890,8 @@
     $('live').dataset.paused = String(state.paused);
     $('retry').textContent = Math.max(0, Math.ceil((state.nextRefreshAt - Date.now()) / 1000)) + 's';
     updateCountdowns();
-    Array.prototype.forEach.call(document.querySelectorAll('#feed time'), function (t) {
-      t.textContent = relTime(Number(t.dataset.ts));
+    Array.prototype.forEach.call(document.querySelectorAll('time[data-ts]'), function (node) {
+      node.textContent = relTime(Number(node.dataset.ts));
     });
     if (state.qrSeenAt) {
       var left = 1 - (Date.now() - state.qrSeenAt) / QR_LIFETIME_MS;
@@ -1405,6 +1965,8 @@
     $('show-logs').addEventListener('click', function () { logs.showModal(); });
     $('logs-close').addEventListener('click', function () { logs.close(); });
     $('logs-copy').addEventListener('click', function () { copyText('whats-bridge logs', t('logs.copied')); });
+
+    bindInbox();
 
     $('open-search').addEventListener('click', openPalette);
     $('q').addEventListener('input', runSearch);

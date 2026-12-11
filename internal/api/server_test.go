@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -96,8 +97,10 @@ func (s *stubStore) SearchMessages(store.SearchMessagesOptions) ([]domain.Search
 func (s *stubStore) GetMessage(string) (*domain.StoredMessage, error) { return s.msg, s.err }
 
 type stubGate struct {
-	draftErr error
-	blocked  map[string]bool
+	draftErr      error
+	confirmErr    error
+	blocked       map[string]bool
+	confirmedByID []string
 }
 
 func (g *stubGate) CheckNotBlocked(_ context.Context, jid, _, _ string) error {
@@ -124,7 +127,11 @@ func (g *stubGate) ConfirmChange(context.Context, string, domain.DraftAction, st
 }
 func (g *stubGate) Discard(context.Context, string, string) (bool, error)     { return true, nil }
 func (g *stubGate) DiscardByID(context.Context, string, string) (bool, error) { return true, nil }
-func (g *stubGate) Cancel(context.Context, string) (bool, string, error)      { return true, "queued", nil }
+func (g *stubGate) ConfirmByID(_ context.Context, id string, urgent bool, ack []string, agent string) (string, int64, error) {
+	g.confirmedByID = append(g.confirmedByID, fmt.Sprintf("%s urgent=%v ack=%v agent=%s", id, urgent, ack, agent))
+	return "s", 1, g.confirmErr
+}
+func (g *stubGate) Cancel(context.Context, string) (bool, string, error) { return true, "queued", nil }
 func (g *stubGate) Snapshot(context.Context) (domain.GateSnapshot, error) {
 	return domain.GateSnapshot{Drafts: []domain.PendingDraftView{{ID: "x"}}}, nil
 }
@@ -188,6 +195,12 @@ func TestShouldRecordCall(t *testing.T) {
 		want         bool
 	}{
 		{"/metrics/summary", "dashboard", false},
+		{"/gate", "dashboard", false},
+		{"/chats", "dashboard", false},
+		{"/send/draft", "dashboard", true},
+		{"/send/confirm", "dashboard", true},
+		{"/gate/drafts/:id/confirm", "dashboard", true},
+		{"/gate/drafts/:id/discard", "dashboard", true},
 		{"/dashboard/*", "unknown", false},
 		{"/dashboard", "unknown", false},
 		{"/health", "unknown", false},
@@ -525,9 +538,11 @@ func TestDashboard(t *testing.T) {
 	if rec = get("/dashboard/", map[string]string{"If-None-Match": etag}); rec.Code != 304 {
 		t.Fatalf("conditional: %d", rec.Code)
 	}
+	assertDashboardHeaders(t, rec)
 	if rec = get("/dashboard/app.js", nil); rec.Header().Get("Content-Type") != "application/javascript; charset=utf-8" || rec.Header().Get("Cache-Control") != "public, max-age=0" {
 		t.Fatalf("js headers: %v", rec.Header())
 	}
+	assertDashboardHeaders(t, rec)
 	if rec = get("/dashboard/../../etc/passwd", nil); rec.Code == 200 {
 		t.Fatal("path traversal served a file")
 	}
@@ -717,6 +732,65 @@ func TestMetricsRecording(t *testing.T) {
 	}
 	if got[1].Tool != "wa_mark_read" || got[1].Status != domain.CallOK || got[1].Agent != "unknown" {
 		t.Errorf("tool record: %+v", got[1])
+	}
+}
+
+// The dashboard approves a draft by its id, with the same extra confirmations as the
+// token route, and that call is recorded under the dashboard's name.
+func TestConfirmDraftByID(t *testing.T) {
+	gate := &stubGate{}
+	m := &recordingMetrics{}
+	s := newTestServer(t, func(d *Deps) { d.Gate = gate; d.Metrics = m })
+	post := func(path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("X-WA-Agent", "dashboard")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec := post("/gate/drafts/abc123/confirm", "")
+	if rec.Code != 200 || rec.Body.String() != `{"etaMs":1,"sendId":"s"}` {
+		t.Fatalf("no body: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = post("/gate/drafts/abc123/confirm", `{"urgent":true,"acknowledge":["NEVER_CONTACTED"]}`)
+	if rec.Code != 200 {
+		t.Fatalf("with body: %d %s", rec.Code, rec.Body.String())
+	}
+	want := []string{
+		"abc123 urgent=false ack=[] agent=dashboard",
+		"abc123 urgent=true ack=[NEVER_CONTACTED] agent=dashboard",
+	}
+	if !reflect.DeepEqual(gate.confirmedByID, want) {
+		t.Fatalf("gate calls %q", gate.confirmedByID)
+	}
+
+	if rec = post("/gate/drafts/abc123/confirm", `{"urgent":"yes"}`); rec.Code != 400 {
+		t.Fatalf("bad urgent: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec = post("/gate/drafts/abc123/confirm", `[]`); rec.Code != 400 {
+		t.Fatalf("array body: %d %s", rec.Code, rec.Body.String())
+	}
+
+	gate.confirmErr = apperr.New("CONFIRMATION_REQUIRED", http.StatusPreconditionRequired, "additional confirmation required").
+		WithDetail(map[string]any{"missing": []string{"urgent"}})
+	rec = post("/gate/drafts/abc123/confirm", "")
+	if rec.Code != 428 || !strings.Contains(rec.Body.String(), `"missing":["urgent"]`) {
+		t.Fatalf("gate error: %d %s", rec.Code, rec.Body.String())
+	}
+
+	got := m.all()
+	if len(got) != 5 {
+		t.Fatalf("dashboard gate calls must be recorded, got %+v", got)
+	}
+	for _, c := range got {
+		if c.Agent != "dashboard" || c.Tool != "/gate/drafts/:id/confirm" {
+			t.Errorf("record %+v", c)
+		}
 	}
 }
 

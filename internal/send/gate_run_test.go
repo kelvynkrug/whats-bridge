@@ -239,3 +239,153 @@ func TestGateSnapshotShowsDraftsWithoutTokenAndDiscardsByID(t *testing.T) {
 	_, err = e.gate.Discard(context.Background(), "nope", "test")
 	wantCode(t, err, "DRAFT_NOT_FOUND")
 }
+
+// The dashboard approves a draft an agent created: by id, with the checks of Confirm,
+// once, and the audit says who confirmed.
+func TestGateConfirmByIDRunsTheChecksOfConfirm(t *testing.T) {
+	e := newGateEnv(t, nil)
+	ctx := context.Background()
+	d := e.draft(destJID, "hi from the agent")
+	id := DraftIDFor(d.ConfirmToken)
+
+	_, _, err := e.gate.ConfirmByID(ctx, "0000000000000000", false, nil, "dashboard")
+	wantCode(t, err, "DRAFT_NOT_FOUND")
+	_, _, err = e.gate.ConfirmByID(ctx, d.ConfirmToken, false, nil, "dashboard")
+	wantCode(t, err, "DRAFT_NOT_FOUND")
+
+	_, _, err = e.gate.ConfirmByID(ctx, id, false, nil, "dashboard")
+	wantCode(t, err, "CONFIRMATION_REQUIRED")
+	if st := e.draftStatus(d.ConfirmToken); st != "pending" {
+		t.Fatalf("the draft must survive the refusal, got %s", st)
+	}
+
+	sendID, eta, err := e.gate.ConfirmByID(ctx, id, false, []string{"NEVER_CONTACTED"}, "dashboard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eta != d.EstimatedDelayMs {
+		t.Fatalf("eta %d, draft %d", eta, d.EstimatedDelayMs)
+	}
+	if st := e.waitSend(sendID); st != "done" {
+		t.Fatalf("stage %s", st)
+	}
+	if got := e.conn.sentTexts(); !reflect.DeepEqual(got, []string{"hi from the agent"}) {
+		t.Fatalf("sent %v", got)
+	}
+	if s := e.send(sendID); s == nil || s.Agent == nil || *s.Agent != "dashboard" {
+		t.Fatalf("the send must be recorded under the dashboard, got %+v", s)
+	}
+	events, err := e.store.RecentAudit(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var confirmed *domain.AuditEvent
+	for i := range events {
+		if events[i].Action == domain.AuditSendConfirmed {
+			confirmed = &events[i]
+		}
+	}
+	if confirmed == nil || confirmed.Agent != "dashboard" {
+		t.Fatalf("the audit must say the dashboard confirmed, got %+v", confirmed)
+	}
+	detail := confirmed.Detail
+	if detail["sendId"] != sendID || detail["draftId"] != id || detail["draftedBy"] != "test" {
+		t.Fatalf("audit detail %v", confirmed.Detail)
+	}
+
+	_, _, err = e.gate.ConfirmByID(ctx, id, false, []string{"NEVER_CONTACTED"}, "dashboard")
+	wantCode(t, err, "DRAFT_NOT_FOUND")
+	_, _, err = e.gate.Confirm(ctx, d.ConfirmToken, false, []string{"NEVER_CONTACTED"}, "test")
+	wantCode(t, err, "DRAFT_NOT_FOUND")
+}
+
+func TestGateConfirmByIDRefusesEditAndDeleteDrafts(t *testing.T) {
+	for _, action := range []string{"edit", "delete"} {
+		e := newGateEnv(t, nil)
+		e.message("m1", destJID, 1, func(m *domain.StoredMessage) { m.FromMe = true; m.Text = domain.Ptr("old text") })
+		var d domain.SendDraft
+		var err error
+		if action == "edit" {
+			d, err = e.gate.DraftEdit(context.Background(), "m1", "new text", "test")
+		} else {
+			d, err = e.gate.DraftDelete(context.Background(), "m1", "test")
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		_, _, err = e.gate.ConfirmByID(context.Background(), DraftIDFor(d.ConfirmToken), false, nil, "dashboard")
+		wantCode(t, err, "WRONG_DRAFT_ACTION")
+		if st := e.draftStatus(d.ConfirmToken); st != "pending" {
+			t.Fatalf("%s: status %s", action, st)
+		}
+	}
+}
+
+// The refusals of Confirm hold by id too: an expired draft, a chat blocked after the draft,
+// the volume limits and the quiet hours.
+func TestGateConfirmByIDKeepsTheRefusalsOfConfirm(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("expired", func(t *testing.T) {
+		e := newGateEnv(t, nil)
+		e.knownContact(destJID, "Ana")
+		d := e.draft(destJID, "hi")
+		real := e.gate.now
+		e.gate.now = func() time.Time { return real().Add(time.Hour) }
+		_, _, err := e.gate.ConfirmByID(ctx, DraftIDFor(d.ConfirmToken), false, nil, "dashboard")
+		wantCode(t, err, "DRAFT_NOT_FOUND")
+		if got := e.conn.sentTexts(); len(got) != 0 {
+			t.Fatalf("sent %v", got)
+		}
+	})
+
+	t.Run("blocked", func(t *testing.T) {
+		e := newGateEnv(t, nil)
+		e.knownContact(destJID, "Ana")
+		d := e.draft(destJID, "hi")
+		e.block(`"` + destJID + `"`)
+		_, _, err := e.gate.ConfirmByID(ctx, DraftIDFor(d.ConfirmToken), false, nil, "dashboard")
+		wantCode(t, err, "BLOCKED")
+	})
+
+	t.Run("rate limited", func(t *testing.T) {
+		e := newGateEnv(t, func(c *config.Config) { c.SendsPerHour = 1 })
+		e.knownContact(destJID, "Ana")
+		e.knownContact(otherJID, "Caio")
+		first, second := e.draft(destJID, "hi"), e.draft(otherJID, "hi")
+		sendID, _, err := e.gate.ConfirmByID(ctx, DraftIDFor(first.ConfirmToken), false, nil, "dashboard")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.waitSend(sendID)
+		_, _, err = e.gate.ConfirmByID(ctx, DraftIDFor(second.ConfirmToken), false, nil, "dashboard")
+		ae := wantCode(t, err, "RATE_LIMITED")
+		if scope := ae.Detail.(map[string]any)["scope"]; scope != "hour" {
+			t.Fatalf("scope %v", scope)
+		}
+		if st := e.draftStatus(second.ConfirmToken); st != "pending" {
+			t.Fatalf("status %s", st)
+		}
+	})
+
+	t.Run("quiet hours", func(t *testing.T) {
+		now := time.Now()
+		minute := now.Hour()*60 + now.Minute()
+		e := newGateEnv(t, func(c *config.Config) {
+			c.QuietHours = config.QuietHours{StartMinute: minute, EndMinute: (minute + 2) % 1440, Raw: "now"}
+		})
+		e.knownContact(destJID, "Ana")
+		d := e.draft(destJID, "late message")
+		id := DraftIDFor(d.ConfirmToken)
+		_, _, err := e.gate.ConfirmByID(ctx, id, false, nil, "dashboard")
+		ae := wantCode(t, err, "CONFIRMATION_REQUIRED")
+		if !reflect.DeepEqual(ae.Detail, map[string]any{"missing": []string{"urgent"}}) {
+			t.Fatalf("detail %v", ae.Detail)
+		}
+		sendID, _, err := e.gate.ConfirmByID(ctx, id, true, nil, "dashboard")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.waitSend(sendID)
+	})
+}

@@ -187,7 +187,11 @@
     return {
       sendsLastHour: empty ? 0 : 3, sendsPerHour: 10, quietHours: { active: false, window: '23:00-07:00' },
       draftTtlMs: 300000,
-      drafts: empty ? [] : drafts.filter(function (d) { return d.expiresAt > Date.now(); }),
+      drafts: empty ? [] : drafts.filter(function (d) { return d.expiresAt > Date.now(); }).map(function (d) {
+        var view = Object.assign({}, d);
+        delete view.token;
+        return view;
+      }),
       sends: empty ? [] : live
     };
   }
@@ -298,9 +302,35 @@
           resolve(s);
         } else if (path.indexOf('/gate/drafts/') === 0 && method === 'POST') {
           var id = decodeURIComponent(path.split('/')[3]);
-          var before = drafts.length;
+          var target = drafts.filter(function (d) { return d.id === id; })[0];
+          var approving = path.split('/')[4] === 'confirm';
+          var refusal = approving && target ? confirmRefusal(target, body) : null;
+          if (refusal) { reject(refusal); return; }
           drafts = drafts.filter(function (d) { return d.id !== id; });
-          resolve({ discarded: drafts.length < before });
+          if (!approving) resolve({ discarded: !!target });
+          else if (!target) reject(mockError('DRAFT_NOT_FOUND', 'draft not found or already expired'));
+          else resolve(startSend(target));
+        } else if (path.indexOf('/chats/') === 0 && method === 'POST') {
+          var readJid = decodeURIComponent(path.split('/')[2]);
+          unread.forEach(function (c) { if (c.jid === readJid) c.unreadCount = 0; });
+          resolve({ ok: true });
+        } else if (path.indexOf('/chats') === 0) {
+          resolve({ chats: empty ? [] : unread.filter(function (c) { return c.unreadCount > 0; }) });
+        } else if (path.indexOf('/messages') === 0) {
+          var mq = new URLSearchParams(path.split('?')[1] || '');
+          resolve({ messages: (threads[mq.get('chat')] || []).slice(0, Number(mq.get('limit')) || 50) });
+        } else if (path.indexOf('/media/') === 0) {
+          resolve({ messageId: decodeURIComponent(path.split('/')[2]), kind: 'audio', transcript: 'chego em dez minutos, pode ir pedindo', error: null });
+        } else if (path.indexOf('/send/draft') === 0) {
+          draftReply(body, resolve, reject);
+        } else if (path.indexOf('/send/confirm') === 0) {
+          var mine = drafts.filter(function (d) { return d.token === (body && body.confirmToken); })[0];
+          if (!mine) reject(mockError('DRAFT_NOT_FOUND', 'confirmation token not found'));
+          else { drafts = drafts.filter(function (d) { return d !== mine; }); resolve(startSend(mine)); }
+        } else if (path.indexOf('/send/discard') === 0) {
+          var kept = drafts.length;
+          drafts = drafts.filter(function (d) { return d.token !== (body && body.confirmToken); });
+          resolve({ discarded: drafts.length < kept });
         } else if (path.indexOf('/gate') === 0) {
           resolve(gate(empty));
         } else if (path.indexOf('/send/cancel') === 0) {
@@ -318,6 +348,114 @@
         }
       }, 120);
     });
+  }
+
+  // ------------------------------------------------------------------ unread
+
+  var unread = [
+    { jid: CHATS[0].jid, name: 'Ana', isGroup: false, lastMessageAt: NOW - 3 * MIN, unreadCount: 2 },
+    { jid: CHATS[3].jid, name: 'Grupo da corrida', isGroup: true, lastMessageAt: NOW - 9 * MIN, unreadCount: 14 },
+    { jid: CHATS[2].jid, name: null, isGroup: false, lastMessageAt: NOW - 50 * MIN, unreadCount: 1 }
+  ];
+
+  function msg(id, chat, minutesAgo, fields) {
+    return Object.assign({
+      id: id, chatJid: chat.jid, senderJid: chat.jid, senderName: null, fromMe: false, ts: NOW - minutesAgo * MIN,
+      type: 'text', text: null, caption: null, viewOnce: false, quotedText: null, hasMedia: false, mediaState: 'none',
+      editedAt: null, deletedAt: null
+    }, fields);
+  }
+
+  // Newest first, like GET /messages.
+  var threads = {};
+  threads[CHATS[0].jid] = [
+    msg('a4', CHATS[0], 3, { type: 'audio', text: '[Áudio]', hasMedia: true, mediaState: 'pending' }),
+    msg('a3', CHATS[0], 4, { text: 'Você passa no mercado antes de vir?', quotedText: 'Chego umas 19h' }),
+    msg('a2', CHATS[0], 55, { fromMe: true, text: 'Chego umas 19h', editedAt: NOW - 54 * MIN }),
+    msg('a1', CHATS[0], 60, { text: 'Que horas você chega hoje?' })
+  ];
+  threads[CHATS[3].jid] = [
+    msg('g3', CHATS[3], 9, { senderName: 'Diego', text: 'Alguém tem garrafa de água sobrando?' }),
+    msg('g2', CHATS[3], 12, { senderName: 'Bruno', type: 'image', text: '[Imagem] percurso de sábado', caption: 'percurso de sábado', hasMedia: true, mediaState: 'ready' }),
+    msg('g1', CHATS[3], 20, { senderName: 'Carla', deletedAt: NOW - 19 * MIN })
+  ];
+  threads[CHATS[2].jid] = [
+    msg('p1', CHATS[2], 50, { text: 'Saiu do app de novo, mesma coisa de ontem' })
+  ];
+
+  function mockError(code, message, detail) {
+    var e = new Error(message);
+    e.code = code;
+    e.detail = detail || null;
+    e.http = true;
+    return e;
+  }
+
+  /**
+   * The mock POST /send/draft. To see each gate error on the dashboard, start the reply with
+   * "!" and the code: !RATE_LIMITED, !BLOCKED, !SHUTTING_DOWN. "!QUIET" and "!NEW" produce the
+   * warnings that ask for an extra confirmation.
+   */
+  function draftReply(body, resolve, reject) {
+    var text = String((body && body.text) || '');
+    var forced = /^!([A-Z_]+)/.exec(text);
+    var warnings = [];
+    if (forced && forced[1] === 'QUIET') warnings.push('QUIET_HOURS');
+    else if (forced && forced[1] === 'NEW') warnings.push('NEVER_CONTACTED');
+    else if (forced && forced[1] === 'RATE_LIMITED') { reject(mockError('RATE_LIMITED', 'chat interval', { scope: 'chat', retryAfterMs: 42000 })); return; }
+    else if (forced) { reject(mockError(forced[1], 'mock ' + forced[1])); return; }
+    if (drafts.some(function (d) { return d.chatJid === body.to && d.expiresAt > Date.now(); })) {
+      reject(mockError('DRAFT_ALREADY_PENDING', 'there is already a pending draft for this chat'));
+      return;
+    }
+    var chat = CHATS.filter(function (c) { return c.jid === body.to; })[0] || { jid: body.to, name: null };
+    var group = /@g\.us$/.test(chat.jid);
+    if (group) warnings.push('GROUP_CHAT');
+    var bubbles = text.split(/\n{2,}/).filter(Boolean);
+    var token = 'mock-token-' + Date.now();
+    var draft = {
+      id: 'mock' + Date.now().toString(16), token: token, chatJid: chat.jid, name: chat.name,
+      maskedNumber: group ? 'group' : '+55 51 ****-' + chat.jid.slice(9, 13), bubbles: bubbles, mediaPath: null,
+      warnings: warnings, mentions: 0, agent: 'dashboard', createdAt: Date.now(), expiresAt: Date.now() + 300000
+    };
+    drafts.push(draft);
+    resolve({
+      confirmToken: token, action: 'send', targetPreview: null, chatJid: chat.jid, resolvedName: chat.name,
+      maskedNumber: draft.maskedNumber, lastContactAt: NOW - HOUR, neverContacted: false, bubbles: bubbles, mediaPath: null,
+      quotedPreview: null, mentionsPreview: [], estimatedDelayMs: 4000 + bubbles.length * 3500, warnings: warnings,
+      expiresAt: draft.expiresAt
+    });
+  }
+
+  /** What the gate would refuse when approving by id: another action, or a missing confirmation. */
+  function confirmRefusal(draft, body) {
+    if (draft.action && draft.action !== 'send') {
+      return mockError('WRONG_DRAFT_ACTION', 'this draft is another action', { action: draft.action });
+    }
+    var missing = [];
+    var warnings = draft.warnings || [];
+    var acknowledged = (body && body.acknowledge) || [];
+    if (warnings.indexOf('NEVER_CONTACTED') !== -1 && acknowledged.indexOf('NEVER_CONTACTED') === -1) missing.push('acknowledge:NEVER_CONTACTED');
+    if (warnings.indexOf('QUIET_HOURS') !== -1 && !(body && body.urgent)) missing.push('urgent');
+    return missing.length ? mockError('CONFIRMATION_REQUIRED', 'additional confirmation required', { missing: missing }) : null;
+  }
+
+  /** Confirms a draft: it becomes a send that lasts a few seconds and joins the conversation. */
+  function startSend(draft) {
+    var send = {
+      sendId: 'snd_mock_' + Date.now(), chatJid: draft.chatJid, name: draft.name, stage: 'typing',
+      bubblesTotal: draft.bubbles.length, bubblesSent: 0, agent: 'dashboard', startedAt: Date.now(), until: Date.now() + 12000
+    };
+    sends.push(send);
+    setTimeout(function () {
+      if (sends.indexOf(send) === -1) return;
+      sends = sends.filter(function (x) { return x !== send; });
+      var chat = { jid: draft.chatJid };
+      threads[draft.chatJid] = draft.bubbles.map(function (b, i) {
+        return msg('sent' + Date.now() + i, chat, 0, { fromMe: true, text: b, ts: Date.now() + i });
+      }).reverse().concat(threads[draft.chatJid] || []);
+    }, 12000);
+    return { sendId: send.sendId, etaMs: 12000 };
   }
 
   // ------------------------------------------------------------ feed fake

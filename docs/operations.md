@@ -81,9 +81,11 @@ whether the state folder or daemon of a Baileys-based bridge is in the way. Run 
 when something looks wrong, and include its output (it contains no secrets) when you open
 an issue.
 
-The dashboard shows the same information plus pending drafts (which you can discard),
-sends in progress (which you can cancel), live incoming messages, metrics per agent and
-per tool, and the audit trail. The dashboard never confirms a send.
+The dashboard shows the same information plus pending drafts (which you can approve or
+discard), sends in progress (which you can cancel), live incoming messages, metrics per
+agent and per tool, and the audit trail. Its unread inbox lets you read a conversation and
+reply: the reply shows the same preview an agent gets and only goes out after you confirm
+it. Sends made from the dashboard appear in the audit trail under the agent `dashboard`.
 
 ## State folder and backups
 

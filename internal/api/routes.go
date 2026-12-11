@@ -57,6 +57,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("POST", "/send/discard", s.discard)
 	handle("GET", "/gate", s.gate)
 	handle("POST", "/gate/drafts/:id/discard", s.discardByID)
+	handle("POST", "/gate/drafts/:id/confirm", s.confirmByID)
 	handle("GET", "/status", s.status)
 	handle("GET", "/instances", s.instances)
 	handle("POST", "/send/cancel", s.cancelSend)
@@ -406,15 +407,11 @@ func (s *Server) sendConfirm(_ http.ResponseWriter, r *http.Request) (any, error
 	if err != nil {
 		return nil, err
 	}
-	urgent, err := optionalBoolean(obj, "urgent")
+	urgent, acknowledge, err := confirmExtras(obj)
 	if err != nil {
 		return nil, err
 	}
-	acknowledge, _, err := optionalStringArray(obj, "acknowledge")
-	if err != nil {
-		return nil, err
-	}
-	sendID, etaMs, err := s.deps.Gate.Confirm(r.Context(), token, urgent != nil && *urgent, acknowledge, s.agent(r))
+	sendID, etaMs, err := s.deps.Gate.Confirm(r.Context(), token, urgent, acknowledge, s.agent(r))
 	if err != nil {
 		return nil, err
 	}
@@ -479,8 +476,8 @@ func (s *Server) discard(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]bool{"discarded": discarded}, nil
 }
 
-// gate is the gate state for the dashboard. Drafts carry an opaque id that can discard
-// but never confirm; the confirm token never appears here.
+// gate is the gate state for the dashboard. Drafts carry an opaque id, used by the
+// /gate/drafts routes; the confirm token never appears here.
 func (s *Server) gate(_ http.ResponseWriter, r *http.Request) (any, error) {
 	return s.deps.Gate.Snapshot(r.Context())
 }
@@ -494,6 +491,43 @@ func (s *Server) discardByID(_ http.ResponseWriter, r *http.Request) (any, error
 		return nil, err
 	}
 	return map[string]bool{"discarded": discarded}, nil
+}
+
+// confirmExtras reads the optional urgent and acknowledge fields of a send confirmation.
+func confirmExtras(obj map[string]any) (bool, []string, error) {
+	urgent, err := optionalBoolean(obj, "urgent")
+	if err != nil {
+		return false, nil, err
+	}
+	acknowledge, _, err := optionalStringArray(obj, "acknowledge")
+	if err != nil {
+		return false, nil, err
+	}
+	return urgent != nil && *urgent, acknowledge, nil
+}
+
+// confirmByID is the dashboard approving a draft. The body is optional and takes the same
+// urgent and acknowledge fields as /send/confirm.
+func (s *Server) confirmByID(_ http.ResponseWriter, r *http.Request) (any, error) {
+	b, err := readBody(r)
+	if err != nil {
+		return nil, err
+	}
+	obj := map[string]any{}
+	if b.Present {
+		if obj, err = asRecord(b, "body"); err != nil {
+			return nil, err
+		}
+	}
+	urgent, acknowledge, err := confirmExtras(obj)
+	if err != nil {
+		return nil, err
+	}
+	sendID, etaMs, err := s.deps.Gate.ConfirmByID(r.Context(), r.PathValue("id"), urgent, acknowledge, s.agent(r))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sendId": sendID, "etaMs": etaMs}, nil
 }
 
 func (s *Server) cancelSend(_ http.ResponseWriter, r *http.Request) (any, error) {

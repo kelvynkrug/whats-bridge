@@ -192,6 +192,35 @@
       </div>
     </section>
 
+    <!-- Unread -->
+    <section class="card span-12 dash stale" aria-labelledby="h-inbox" id="panel-inbox">
+      <div class="card-head"><h2 id="h-inbox" data-i18n="inbox.title"></h2><span class="sub" data-i18n="inbox.sub"></span></div>
+      <div class="card-body">
+        <div class="inbox has-data">
+          <ul class="inbox-list" id="inbox-list" data-i18n-attr="aria-label:inbox.listAria"></ul>
+          <div class="thread">
+            <p class="thread-empty muted-note" id="thread-empty" data-i18n="inbox.pick"></p>
+            <div class="thread-view hidden" id="thread-view">
+              <div class="thread-head">
+                <span class="name" id="thread-name"></span><span class="num" id="thread-num"></span>
+                <button class="btn sm end" id="thread-read" type="button" data-i18n="inbox.markRead"><svg class="ic"><use href="#i-check"/></svg></button>
+                <button class="icon-btn" id="thread-close" type="button" data-i18n-attr="aria-label:inbox.close"><svg class="ic"><use href="#i-x"/></svg></button>
+              </div>
+              <ol class="thread-messages" id="thread-messages"></ol>
+              <div class="thread-draft hidden" id="thread-draft"></div>
+              <form class="composer" id="composer">
+                <label class="sr-only" for="reply-text" data-i18n="inbox.replyLabel"></label>
+                <textarea id="reply-text" rows="2" data-i18n-attr="placeholder:inbox.replyPlaceholder"></textarea>
+                <button class="btn primary" id="reply-preview" type="submit" data-i18n="inbox.preview"></button>
+              </form>
+              <p class="thread-error hidden" id="thread-error" role="alert"></p>
+            </div>
+          </div>
+        </div>
+        <div class="empty"><p data-i18n="inbox.empty"></p><p class="muted-note" data-i18n="inbox.emptyNote"></p></div>
+      </div>
+    </section>
+
     <!-- Indicadores -->
     <section class="kpis dash stale" data-i18n-attr="aria-label:kpi.aria" id="kpis"></section>
 
