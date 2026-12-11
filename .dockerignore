@@ -1,0 +1,13 @@
+.git
+.github
+bin
+dist
+state
+data
+coverage.out
+coverage.html
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*

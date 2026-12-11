@@ -1,0 +1,38 @@
+# whats-bridge in Docker. Pair with:
+#   docker compose up -d
+#   docker compose exec whats-bridge whats-bridge pair
+# Download the whisper model into the volume once:
+#   docker compose exec whats-bridge whats-bridge setup -yes
+# Agents on the host register "whats-bridge mcp" with WA_BRIDGE_URL=http://127.0.0.1:7790
+# and the token printed by: docker compose exec whats-bridge whats-bridge token
+#
+# Never run this container and a native daemon for the same WhatsApp account at the same
+# time: two sessions with the same credentials get the account logged out.
+
+services:
+  whats-bridge:
+    build:
+      context: .
+      args:
+        VERSION: ${WHATS_BRIDGE_VERSION:-dev}
+    image: whats-bridge:local
+    container_name: whats-bridge
+    restart: unless-stopped
+    init: true
+    # Host loopback only, never 0.0.0.0: the API reads and sends your messages.
+    ports:
+      - "127.0.0.1:7790:7790"
+    volumes:
+      - whats-bridge-data:/data
+    environment:
+      LOG_LEVEL: info
+      WHISPER_LANGUAGE: pt
+    stop_grace_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 4g
+
+volumes:
+  whats-bridge-data:
