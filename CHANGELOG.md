@@ -26,4 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through the send gate, with the same preview and confirmations an agent gets.
 - `POST /gate/drafts/:id/confirm`: the dashboard can approve a pending send draft.
 
+### Fixed
+
+- Contacts are now found by the name saved in the address book, not only by the name the
+  contact chose for their own profile.
+
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main

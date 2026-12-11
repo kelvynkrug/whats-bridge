@@ -258,6 +258,8 @@ Resolves a name, alias or number into candidates, ordered by confidence. `q` is 
 ```
 
 `reason` is `alias`, `exact-name`, `partial-name` or `number`. Numbers are always masked.
+A name matches the one saved in the account's address book or the contact's own push name;
+`name` is the saved one when there is one.
 
 ### POST /contacts/alias
 

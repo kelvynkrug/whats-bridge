@@ -144,7 +144,7 @@ func (s *Store) SearchMessages(opts SearchMessagesOptions) ([]domain.SearchHit, 
           WHERE media_fts MATCH ?1)
        SELECT `+messageCols+`,
               h.source AS hit_source, h.snippet AS hit_snippet,
-              COALESCE(c.name, ct.push_name) AS chat_name
+              COALESCE(c.name, NULLIF(ct.saved_name, ''), ct.push_name) AS chat_name
          FROM hits h
          JOIN messages m ON m.id = h.message_id
          LEFT JOIN chats c ON c.jid = m.chat_jid
@@ -464,7 +464,7 @@ func (s *Store) UpsertChat(c domain.ChatSummary) error {
 func (s *Store) GetChatName(jid string) (*string, error) {
 	var name *string
 	err := s.r.QueryRow(
-		`SELECT COALESCE(c.name, ct.push_name) AS name
+		`SELECT COALESCE(c.name, NULLIF(ct.saved_name, ''), ct.push_name) AS name
          FROM (SELECT ? AS jid) q
          LEFT JOIN chats c ON c.jid = q.jid
          LEFT JOIN contacts ct ON ct.jid = q.jid`, jid).Scan(&name)
@@ -479,7 +479,7 @@ func (s *Store) GetChatName(jid string) (*string, error) {
 // (contacts.phone_jid), otherwise nil. A one-to-one chat without a name falls back to the
 // contact's push name.
 func (s *Store) ListChats(limit int, onlyUnread bool) ([]domain.ChatSummary, error) {
-	base := `SELECT c.jid, COALESCE(c.name, ct.push_name) AS name, c.is_group,
+	base := `SELECT c.jid, COALESCE(c.name, NULLIF(ct.saved_name, ''), ct.push_name) AS name, c.is_group,
              c.last_message_at, c.unread_count,
              CASE WHEN c.jid LIKE '%@lid' THEN ct.phone_jid END AS phone_jid
         FROM chats c

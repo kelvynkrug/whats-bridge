@@ -11,7 +11,9 @@ import (
 
 	"github.com/skip2/go-qrcode"
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 
@@ -220,6 +222,21 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 	case *events.PushName:
 		// Live messages carry their own name; this only keeps the contact current.
 		c.savePushName(ctx, cl, e.JID.ToNonAD(), e.JIDAlt.ToNonAD(), e.NewPushName)
+	case *events.Contact:
+		// The owner saved, renamed or removed (nil action) a contact on the phone.
+		jid, alt := e.JID.ToNonAD(), contactAltJID(e)
+		if name := savedName(e.Action.GetFullName(), e.Action.GetFirstName()); name != "" {
+			c.namesMu.Lock()
+			c.saveContactNames(ctx, cl, jid, alt, "", name)
+			c.namesMu.Unlock()
+		} else {
+			c.forgetSavedName(ctx, cl, jid, alt)
+		}
+	case *events.AppStateSyncComplete:
+		// The whole address book just landed in the session store, without Contact events.
+		if e.Name == appstate.WAPatchCriticalUnblockLow {
+			go c.syncContactNames(cl)
+		}
 	case *events.Connected:
 		c.onConnected(cl)
 	case *events.PairSuccess:
@@ -435,4 +452,21 @@ func (c *Conn) stopReconnectLocked() {
 		c.reconnectTimer.Stop()
 		c.reconnectTimer = nil
 	}
+}
+
+// contactAltJID is the other address of an address book entry (LID for a phone, phone for
+// a LID) when the entry carries it, or an empty JID.
+func contactAltJID(e *events.Contact) types.JID {
+	raw := e.Action.GetLidJID()
+	if e.JID.Server == types.HiddenUserServer {
+		raw = e.Action.GetPnJID()
+	}
+	if raw == "" {
+		return types.EmptyJID
+	}
+	alt, err := types.ParseJID(raw)
+	if err != nil || alt.Server == e.JID.Server {
+		return types.EmptyJID
+	}
+	return alt.ToNonAD()
 }

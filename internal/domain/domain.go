@@ -167,9 +167,12 @@ type MediaFiles struct {
 
 // ContactRecord is a known contact with the user's alias and contact dates.
 type ContactRecord struct {
-	JID      string
+	JID string
+	// PushName is the name the contact chose for their own profile.
 	PushName *string
-	Alias    *string
+	// SavedName is the name the account owner saved for the contact in the address book.
+	SavedName *string
+	Alias     *string
 	// PhoneJID is the real phone JID when JID is a LID. It is what the gate preview masks.
 	PhoneJID       *string
 	LastInboundAt  *int64

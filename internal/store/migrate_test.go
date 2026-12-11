@@ -151,3 +151,18 @@ func TestMigration6AddsChangeColumnsIdempotently(t *testing.T) {
 	ok(t, s.Close())
 	reopenAt(t, path, 5)
 }
+
+func TestMigration7AddsSavedNameIdempotently(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wa.db")
+	s := openAt(t, path)
+	ok(t, s.UpsertContact(domain.ContactRecord{JID: ana, PushName: domain.Ptr("Ana")}))
+	ok(t, s.Close())
+	s = reopenAt(t, path, 6)
+	if ms := must(s.ResolveContact("ana")); len(ms) != 1 || str(ms[0].Name) != "Ana" {
+		t.Fatalf("contact after the migration: %+v", ms)
+	}
+	ok(t, s.UpsertContact(domain.ContactRecord{JID: ana, SavedName: domain.Ptr("Ana Trabalho")}))
+	if ms := must(s.ResolveContact("trabalho")); len(ms) != 1 {
+		t.Fatalf("saved name after the migration: %+v", ms)
+	}
+}

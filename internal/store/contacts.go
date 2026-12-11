@@ -89,18 +89,38 @@ func deref(p *string) string {
 // UpsertContact inserts or updates a contact, keeping fields that come nil. Contact dates
 // only move forward: an old message arriving after a new one never moves last_*_at back.
 func (s *Store) UpsertContact(c domain.ContactRecord) error {
-	_, err := s.w.Exec(
-		`INSERT INTO contacts (jid, push_name, alias, phone_jid, last_inbound_at, last_outbound_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+	return upsertContact(s.w, c)
+}
+
+// UpsertContacts is UpsertContact for many contacts in one transaction: the contact name
+// sync writes thousands of rows, and one commit each would hold the writer for seconds.
+func (s *Store) UpsertContacts(contacts []domain.ContactRecord) error {
+	return s.tx(func(tx *sql.Tx) error {
+		for _, c := range contacts {
+			if err := upsertContact(tx, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func upsertContact(q interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}, c domain.ContactRecord) error {
+	_, err := q.Exec(
+		`INSERT INTO contacts (jid, push_name, saved_name, alias, phone_jid, last_inbound_at, last_outbound_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(jid) DO UPDATE SET
          push_name = COALESCE(excluded.push_name, contacts.push_name),
+         saved_name = COALESCE(excluded.saved_name, contacts.saved_name),
          alias = COALESCE(excluded.alias, contacts.alias),
          phone_jid = COALESCE(excluded.phone_jid, contacts.phone_jid),
          last_inbound_at = COALESCE(MAX(excluded.last_inbound_at, contacts.last_inbound_at),
                                     excluded.last_inbound_at, contacts.last_inbound_at),
          last_outbound_at = COALESCE(MAX(excluded.last_outbound_at, contacts.last_outbound_at),
                                      excluded.last_outbound_at, contacts.last_outbound_at)`,
-		c.JID, c.PushName, c.Alias, c.PhoneJID, c.LastInboundAt, c.LastOutboundAt,
+		c.JID, c.PushName, c.SavedName, c.Alias, c.PhoneJID, c.LastInboundAt, c.LastOutboundAt,
 	)
 	return err
 }
@@ -131,6 +151,60 @@ func (s *Store) SetAlias(alias, jid string) error {
        VALUES (?, NULL, ?, NULL, NULL)
        ON CONFLICT(jid) DO UPDATE SET alias = excluded.alias`, jid, alias)
 	return err
+}
+
+// ClearSavedName forgets the address book name of the given JIDs: the owner removed the
+// contact, and a name that stays would keep resolving to a number they gave up on.
+func (s *Store) ClearSavedName(jids ...string) error {
+	return s.tx(func(tx *sql.Tx) error {
+		for _, jid := range jids {
+			if _, err := tx.Exec(`UPDATE contacts SET saved_name = NULL WHERE jid = ?`, jid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// KeepSavedNames forgets the address book name of every contact whose JID is not in keep,
+// and returns how many it cleared. A LID row whose phone is in keep stays: the session
+// store does not always know the pair that an address book entry carried. It reconciles with the address book after a full sync,
+// which is the only way to notice a contact removed while the daemon was away.
+func (s *Store) KeepSavedNames(keep []string) (int, error) {
+	kept := make(map[string]bool, len(keep))
+	for _, jid := range keep {
+		kept[jid] = true
+	}
+	cleared := 0
+	err := s.tx(func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT jid, COALESCE(phone_jid, '') FROM contacts WHERE saved_name IS NOT NULL`)
+		if err != nil {
+			return err
+		}
+		var gone []string
+		for rows.Next() {
+			var jid, phoneJID string
+			if err := rows.Scan(&jid, &phoneJID); err != nil {
+				rows.Close()
+				return err
+			}
+			if !kept[jid] && !kept[phoneJID] {
+				gone = append(gone, jid)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, jid := range gone {
+			if _, err := tx.Exec(`UPDATE contacts SET saved_name = NULL WHERE jid = ?`, jid); err != nil {
+				return err
+			}
+		}
+		cleared = len(gone)
+		return nil
+	})
+	return cleared, err
 }
 
 // LastContactAt returns the latest contact (inbound or outbound) with jid, or nil.
@@ -164,16 +238,18 @@ func maxContact(in, out *int64) *int64 {
 
 // ResolveContact resolves a contact query (alias, name, number or JID) into candidates
 // sorted by confidence. It never collapses ambiguity: it returns every plausible
-// candidate for the send gate to decide. Groups are matched by name too.
+// candidate for the send gate to decide. Groups are matched by name too. A contact has up
+// to two names, the one saved in the address book and the push name; the best match of the
+// two counts.
 func (s *Store) ResolveContact(query string) ([]domain.ContactMatch, error) {
-	rows, err := s.r.Query(`SELECT jid, push_name, alias, phone_jid, last_inbound_at, last_outbound_at FROM contacts`)
+	rows, err := s.r.Query(`SELECT jid, push_name, saved_name, alias, phone_jid, last_inbound_at, last_outbound_at FROM contacts`)
 	if err != nil {
 		return nil, err
 	}
 	var contacts []domain.ContactRecord
 	for rows.Next() {
 		var c domain.ContactRecord
-		if err := rows.Scan(&c.JID, &c.PushName, &c.Alias, &c.PhoneJID, &c.LastInboundAt, &c.LastOutboundAt); err != nil {
+		if err := rows.Scan(&c.JID, &c.PushName, &c.SavedName, &c.Alias, &c.PhoneJID, &c.LastInboundAt, &c.LastOutboundAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -217,17 +293,26 @@ func (s *Store) ResolveContact(query string) ([]domain.ContactMatch, error) {
 			continue
 		}
 
-		if c.PushName != nil && *c.PushName != "" {
-			name := normalizeText(*c.PushName)
-			if name == normalizedQuery {
-				matches = append(matches, toContactMatch(c, 0.9, domain.ReasonExactName))
-				notePhone(c)
+		var score float64
+		var reason domain.MatchReason
+		for _, n := range []*string{c.SavedName, c.PushName} {
+			if n == nil || *n == "" {
 				continue
 			}
-			if normalizedQuery != "" && strings.Contains(name, normalizedQuery) {
-				matches = append(matches, toContactMatch(c, partialScore(normalizedQuery, name), domain.ReasonPartialName))
-				notePhone(c)
+			name := normalizeText(*n)
+			if name == normalizedQuery {
+				score, reason = 0.9, domain.ReasonExactName
+				break
 			}
+			if normalizedQuery != "" && strings.Contains(name, normalizedQuery) {
+				if p := partialScore(normalizedQuery, name); p > score {
+					score, reason = p, domain.ReasonPartialName
+				}
+			}
+		}
+		if score > 0 {
+			matches = append(matches, toContactMatch(c, score, reason))
+			notePhone(c)
 		}
 	}
 
@@ -284,16 +369,26 @@ func (s *Store) ResolveContact(query string) ([]domain.ContactMatch, error) {
 
 	// The same person often exists twice: by phone and by LID (with the phone in
 	// phone_jid), and both rows carry the name. Matching both is not ambiguity, and returning both
-	// would make the gate refuse with AMBIGUOUS_CONTACT: the phone JID stays.
+	// would make the gate refuse with AMBIGUOUS_CONTACT: the phone JID stays, with the
+	// better of the two matches (the rows may carry different names).
 	if len(lidPhones) > 0 {
-		matched := map[string]bool{}
+		matched := map[string]int{}
+		for i, m := range matches {
+			matched[m.JID] = i
+		}
 		for _, m := range matches {
-			matched[m.JID] = true
+			if p, ok := lidPhones[m.JID]; ok {
+				if i, ok := matched[p]; ok && m.Score > matches[i].Score {
+					matches[i].Score, matches[i].Reason = m.Score, m.Reason
+				}
+			}
 		}
 		kept := matches[:0]
 		for _, m := range matches {
-			if p, ok := lidPhones[m.JID]; ok && matched[p] {
-				continue
+			if p, ok := lidPhones[m.JID]; ok {
+				if _, hit := matched[p]; hit {
+					continue
+				}
 			}
 			kept = append(kept, m)
 		}
@@ -304,8 +399,9 @@ func (s *Store) ResolveContact(query string) ([]domain.ContactMatch, error) {
 	return matches, nil
 }
 
-// toContactMatch builds a ContactMatch from a loaded contact. It masks the real phone
-// when known; a masked LID would read as a fake number.
+// toContactMatch builds a ContactMatch from a loaded contact. The name is the one the
+// owner saved, or the push name when there is none. It masks the real phone when known; a
+// masked LID would read as a fake number.
 func toContactMatch(c domain.ContactRecord, score float64, reason domain.MatchReason) domain.ContactMatch {
 	masked := c.JID
 	if c.PhoneJID != nil {
@@ -313,7 +409,7 @@ func toContactMatch(c domain.ContactRecord, score float64, reason domain.MatchRe
 	}
 	return domain.ContactMatch{
 		JID:           c.JID,
-		Name:          c.PushName,
+		Name:          coalesce(nonBlank(c.SavedName), c.PushName),
 		Alias:         c.Alias,
 		MaskedNumber:  phone.Mask(masked),
 		Score:         score,
@@ -328,6 +424,7 @@ func toContactMatch(c domain.ContactRecord, score float64, reason domain.MatchRe
 const groupParticipantSelect = `
   SELECT gp.group_jid, gp.jid, gp.phone_jid, gp.name, gp.is_admin, gp.updated_at,
          COALESCE(ct.push_name, ctp.push_name) AS push_name,
+         COALESCE(NULLIF(ct.saved_name, ''), NULLIF(ctp.saved_name, '')) AS saved_name,
          COALESCE(ct.alias, ctp.alias) AS alias
     FROM group_participants gp
     LEFT JOIN contacts ct ON ct.jid = gp.jid
@@ -337,8 +434,9 @@ const groupParticipantSelect = `
 // namedParticipant is a group_participants row enriched with contacts data.
 type namedParticipant struct {
 	domain.GroupParticipant
-	pushName *string
-	alias    *string
+	pushName  *string
+	savedName *string
+	alias     *string
 }
 
 // queryNamedParticipants runs groupParticipantSelect plus suffix.
@@ -352,7 +450,7 @@ func (s *Store) queryNamedParticipants(groupJID, suffix string) ([]namedParticip
 	for rows.Next() {
 		var p namedParticipant
 		var isAdmin int
-		if err := rows.Scan(&p.GroupJID, &p.JID, &p.PhoneJID, &p.Name, &isAdmin, &p.UpdatedAt, &p.pushName, &p.alias); err != nil {
+		if err := rows.Scan(&p.GroupJID, &p.JID, &p.PhoneJID, &p.Name, &isAdmin, &p.UpdatedAt, &p.pushName, &p.savedName, &p.alias); err != nil {
 			return nil, err
 		}
 		p.IsAdmin = isAdmin == 1
@@ -423,13 +521,21 @@ func (s *Store) ListGroupMembers(groupJID string) ([]domain.GroupMember, error) 
 	for _, r := range rows {
 		out = append(out, domain.GroupMember{
 			JID:          r.JID,
-			Name:         coalesce(r.Name, r.pushName),
+			Name:         coalesce(r.Name, r.savedName, r.pushName),
 			Alias:        r.alias,
 			MaskedNumber: maskParticipant(r.GroupParticipant),
 			IsAdmin:      r.IsAdmin,
 		})
 	}
 	return out, nil
+}
+
+// nonBlank returns p, or nil when it points to a blank string.
+func nonBlank(p *string) *string {
+	if p == nil || strings.TrimSpace(*p) == "" {
+		return nil
+	}
+	return p
 }
 
 // coalesce returns the first non-nil pointer.
@@ -494,7 +600,7 @@ func (s *Store) ResolveGroupParticipant(groupJID, query string) ([]domain.GroupP
 		}
 
 		var names []string
-		for _, n := range []*string{r.Name, r.pushName} {
+		for _, n := range []*string{r.Name, r.savedName, r.pushName} {
 			if n != nil && *n != "" {
 				names = append(names, *n)
 			}
@@ -536,7 +642,7 @@ func toParticipantMatch(r namedParticipant, score float64, reason domain.MatchRe
 	return domain.GroupParticipantMatch{
 		JID:          r.JID,
 		PhoneJID:     r.PhoneJID,
-		Name:         coalesce(r.Name, r.pushName),
+		Name:         coalesce(r.Name, r.savedName, r.pushName),
 		Alias:        r.alias,
 		MaskedNumber: maskParticipant(r.GroupParticipant),
 		IsAdmin:      r.IsAdmin,
