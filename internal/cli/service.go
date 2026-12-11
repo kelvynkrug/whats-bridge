@@ -97,7 +97,7 @@ Description=whats-bridge daemon (` + systemdEscape(s.Home) + `)
 [Service]
 Type=simple
 ExecStart=` + q(s.Binary) + ` daemon
-WorkingDirectory=` + q(s.Home) + `
+WorkingDirectory=` + systemdEscape(s.Home) + `
 Environment=` + q("WA_BRIDGE_HOME="+s.Home) + `
 Environment=` + q("WA_BRIDGE_PORT="+strconv.Itoa(s.Port)) + `
 Environment=` + q("PATH="+servicePATH) + `
@@ -122,7 +122,8 @@ func systemdEscape(s string) string {
 	return strings.ReplaceAll(s, "%", "%%")
 }
 
-// systemdQuote double quotes a value for ExecStart, Environment and WorkingDirectory.
+// systemdQuote double quotes a value for ExecStart and Environment. WorkingDirectory takes
+// the rest of the line as the path and rejects a quoted one ("path is not absolute").
 func systemdQuote(s string) string {
 	s = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(systemdEscape(s))
 	return `"` + s + `"`
