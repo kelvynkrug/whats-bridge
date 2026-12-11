@@ -17,6 +17,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0008](0008-message-capping-via-mex-query.md) | Message capping via MEX query | Accepted |
 | [0009](0009-run-side-by-side-with-the-earlier-bridge.md) | Run side by side with the earlier bridge | Accepted |
 | [0010](0010-import-baileys-based-databases.md) | Import Baileys-based databases | Accepted |
+| [0011](0011-let-the-dashboard-confirm-sends.md) | Let the dashboard confirm sends | Accepted |
 
 ## Adding a record
 

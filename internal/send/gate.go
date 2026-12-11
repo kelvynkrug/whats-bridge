@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -242,8 +243,8 @@ func NewGate(deps Deps) *Gate {
 }
 
 // DraftIDFor is the id the dashboard uses for a draft: a hash of the confirm token
-// (sha256, 16 hex). It is enough to discard and useless to confirm, so the token never
-// leaves the gate.
+// (sha256, 16 hex). The token itself never leaves the gate: the id discards a draft
+// (DiscardByID) and confirms a send (ConfirmByID), and is useless on the token routes.
 func DraftIDFor(confirmToken string) string {
 	sum := sha256.Sum256([]byte(confirmToken))
 	return hex.EncodeToString(sum[:])[:16]
@@ -1010,6 +1011,11 @@ func (g *Gate) CheckNotBlocked(ctx context.Context, jid, agent, stage string) er
 // returns right away: the human delay never blocks the response. ctx is the request
 // context; the send runs on its own context, cancelable by Cancel and Shutdown.
 func (g *Gate) Confirm(ctx context.Context, token string, urgent bool, acknowledge []string, agent string) (string, int64, error) {
+	return g.confirm(ctx, token, urgent, acknowledge, agent, nil)
+}
+
+// confirm is Confirm; approval is added to the detail of the audit event.
+func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowledge []string, agent string, approval map[string]any) (string, int64, error) {
 	traceID := traceOf(ctx)
 
 	// The quota query is a network call: it runs before the mutex, only for first
@@ -1111,9 +1117,11 @@ func (g *Gate) Confirm(ctx context.Context, token string, urgent bool, acknowled
 	g.running[sendID] = &runningSend{cancel: cancel}
 	g.runMu.Unlock()
 
+	detail := map[string]any{"sendId": sendID}
+	maps.Copy(detail, approval)
 	g.record(domain.AuditEvent{
 		TS: now, TraceID: traceID, Agent: agent, Action: domain.AuditSendConfirmed,
-		ChatJID: domain.Ptr(jid), Outcome: domain.CallOK, Detail: map[string]any{"sendId": sendID},
+		ChatJID: domain.Ptr(jid), Outcome: domain.CallOK, Detail: detail,
 	})
 
 	// The wait group is incremented under g.mu, which Shutdown also takes before waiting,

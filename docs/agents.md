@@ -264,7 +264,7 @@ Errors come as `{ error: { code, message, detail? } }`.
 | Code | What to do |
 |---|---|
 | `AMBIGUOUS_CONTACT` | `to` matched more than one contact with close scores. Ask the human which one. |
-| `DRAFT_ALREADY_PENDING` | there is already an active draft for this chat. If you created it, discard it with `wa_cancel({ confirm_token })` using the token you received and draft again. Otherwise the token is not returned: ask the human to discard it on the dashboard, or wait for it to expire. |
+| `DRAFT_ALREADY_PENDING` | there is already an active draft for this chat. If you created it, discard it with `wa_cancel({ confirm_token })` using the token you received and draft again. Otherwise the token is not returned: ask the human to approve or discard it on the dashboard, or wait for it to expire. |
 | `DRAFT_NOT_FOUND` | token unknown, expired or already used. Draft again and show the new preview. |
 | `NOT_FOUND` | `to` matched no known contact or group. For a new number use the full JID (`<country code><number>@s.whatsapp.net`) and expect `NEVER_CONTACTED`. |
 | `QUOTE_NOT_FOUND` / `QUOTE_WRONG_CHAT` | the quoted message does not exist or belongs to another chat. Use an `id` from `wa_read_messages` of the same chat. |

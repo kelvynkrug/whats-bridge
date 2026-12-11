@@ -22,5 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   data from an earlier Node.js bridge built on Baileys.
 - Docker image and compose file.
 - Dashboard in English and Brazilian Portuguese, chosen by the browser language.
+- Dashboard unread inbox: read a conversation, transcribe audio, mark it as read and reply
+  through the send gate, with the same preview and confirmations an agent gets.
+- `POST /gate/drafts/:id/confirm`: the dashboard can approve a pending send draft.
 
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main

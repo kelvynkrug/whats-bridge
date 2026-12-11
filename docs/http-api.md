@@ -87,14 +87,14 @@ versions; do not parse it. `detail` is present only for some codes.
 |---|---|---|---|
 | `VALIDATION` | 400 | any route | missing or wrongly typed field, malformed JSON, invalid query value. A body over 1 MB is `413` with this code |
 | `MENTION_NOT_GROUP_CHAT` | 400 | `/send/draft` | `mentions` in a one-to-one chat |
-| `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
+| `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
 | `UNAUTHORIZED` | 401 | any route | token missing or wrong |
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
 | `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown `sendId`, or unknown route |
 | `DRAFT_NOT_FOUND` | 404 | confirms, discards | token unknown, already used, discarded or expired; or dashboard draft id unknown |
 | `QUOTE_NOT_FOUND` | 404 | `/send/draft` | `quoteMessageId` does not exist |
-| `MEDIA_NOT_FOUND` | 404 | `/send/draft`, `/send/confirm` | `mediaPath` does not exist or is not readable |
+| `MEDIA_NOT_FOUND` | 404 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` does not exist or is not readable |
 | `MENTION_NOT_IN_GROUP` | 404 | `/send/draft` | a mention did not match any group member. `detail.groupMembers` is the member count |
 | `AMBIGUOUS_CONTACT` | 409 | `/send/draft` | `to` matched several contacts with close scores. `detail.candidates` lists them (`ContactMatch[]`) |
 | `DRAFT_ALREADY_PENDING` | 409 | drafts | the chat already has an active draft. `detail.draftId` is its opaque id (the same as in `GET /gate`), never the confirm token |
@@ -104,13 +104,13 @@ versions; do not parse it. `detail` is present only for some codes.
 | `EDIT_NOT_SUPPORTED` | 409 | edit | only text messages can be edited |
 | `EDIT_WINDOW_EXPIRED` | 409 | edit | more than 15 minutes since the message was sent |
 | `DELETE_WINDOW_EXPIRED` | 409 | delete | more than 2 days since the message was sent |
-| `WRONG_DRAFT_ACTION` | 409 | confirms | the token belongs to another action. `detail.action` says which; the token stays valid |
-| `CONFIRMATION_REQUIRED` | 428 | `/send/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
-| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs` |
+| `WRONG_DRAFT_ACTION` | 409 | confirms | the draft belongs to another action. `detail.action` says which; the draft stays valid |
+| `CONFIRMATION_REQUIRED` | 428 | `/send/confirm`, `/gate/drafts/:id/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
+| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs` |
 | `TOO_MANY_STREAMS` | 429 | `/events` | 20 event streams are already open |
 | `INTERNAL` | 500 | any route | unexpected failure, including WhatsApp not connected. Details are in the log under the `X-Trace-Id` |
 | `GROUP_NOT_SYNCED` | 503 | `/send/draft` | the member list of the group could not be fetched yet; try again shortly |
-| `SHUTTING_DOWN` | 503 | `/send/confirm`, `/send/edit/confirm`, `/send/delete/confirm` | the daemon is stopping and takes no new sends; confirm again after it is back (the token stays valid until it expires) |
+| `SHUTTING_DOWN` | 503 | `/send/confirm`, `/send/edit/confirm`, `/send/delete/confirm`, `/gate/drafts/:id/confirm` | the daemon is stopping and takes no new sends; confirm again after it is back (the token stays valid until it expires) |
 
 How a client should react to the gate errors (ask the human on ambiguity, never retry
 `RATE_LIMITED` in a loop, retry `chat` once after `retryAfterMs` with the same token) is
@@ -160,6 +160,7 @@ problem is in `MediaArtifact.error`:
 | GET | `/metrics/audit` | `?limit=100` | `{ events: AuditEvent[] }` |
 | GET | `/gate` | | `GateSnapshot` |
 | POST | `/gate/drafts/:id/discard` | | `{ discarded }` |
+| POST | `/gate/drafts/:id/confirm` | `{ urgent?, acknowledge? }` | `{ sendId, etaMs }` |
 | GET | `/status` | | `StatusSnapshot` |
 | GET | `/instances` | | `{ instances: InstanceView[] }` |
 | GET | `/dashboard` | | dashboard (static HTML, no token) |
@@ -667,14 +668,37 @@ A snapshot of the send gate for the dashboard.
 Discards a draft by its dashboard `id`. Response: `{ "discarded": true }`. An unknown or
 expired id is `404 DRAFT_NOT_FOUND`.
 
+### POST /gate/drafts/:id/confirm
+
+Confirms a send draft by its dashboard `id`, whoever created it. This is the human
+approving in the dashboard. The body is optional and takes the same fields as
+`/send/confirm`:
+
+```json
+{ "urgent": false, "acknowledge": ["NEVER_CONTACTED"] }
+```
+
+Response: `{ "sendId": "Zr1k0c8fQ2mW", "etaMs": 9400 }`. Every check of `/send/confirm`
+runs, with the same errors, and the draft is consumed once. An unknown or expired id is
+`404 DRAFT_NOT_FOUND`; an edit or delete draft is `409 WRONG_DRAFT_ACTION` and stays
+pending. The send is recorded under the agent that called the route.
+
 ### Dashboard and the confirm token
 
-The dashboard lists pending drafts and can **discard** them, but can never **confirm**
-them. Each draft in `GET /gate` has an `id` that is the first 16 hex characters of the
-SHA-256 of its confirm token; the token itself never appears in `/gate`. Discarding by `id`
-goes through the same code path as an agent's discard, with audit. Approving stays with the
-agent, after it shows the preview to the human. Sends in progress are cancelable from the
-dashboard with `POST /send/cancel` and the `sendId`.
+Each draft in `GET /gate` has an `id` that is the first 16 hex characters of the SHA-256
+of its confirm token; the token itself never appears in `/gate`. With that `id` the
+dashboard can **discard** any draft and **confirm** any send draft, through the same code
+paths as an agent's discard and confirm, with audit. An agent still confirms its own draft
+with the token, after it shows the preview to the human. Edit and delete drafts are only
+confirmed by the agent. Sends in progress are cancelable from the dashboard with
+`POST /send/cancel` and the `sendId`.
+
+The dashboard also has an unread inbox: it lists `GET /chats?only_unread=true`, shows a
+conversation with `GET /messages`, transcribes audio on request with
+`POST /media/:messageId` and marks a chat as read only on an explicit
+`POST /chats/:jid/read`. A reply goes through `POST /send/draft`, the preview and
+`POST /send/confirm`, like an agent's. See
+[ADR 0011](adr/0011-let-the-dashboard-confirm-sends.md).
 
 ### GET /dashboard
 
@@ -693,7 +717,8 @@ the route, the duration and a status: `denied` for 401, 403 and 429, `error` for
 and 5xx, `ok` otherwise. A request that matches no route is recorded as `unmatched`, never
 with its URL. Not recorded:
 
-- calls from the agent `dashboard` (it polls every 10 seconds);
+- calls from the agent `dashboard` (it polls every 10 seconds), except its calls to
+  `/send/*` and `/gate/drafts/*`, which are recorded like any other agent's;
 - static files under `/dashboard`;
 - `/health`;
 - `/events` (a long connection would look like a slow call);

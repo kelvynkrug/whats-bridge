@@ -744,8 +744,10 @@ N-1 and expects exactly one `RATE_LIMITED`
     resolved absolute path, and the checks run at draft, at confirm and again on the open
     file right before it is read for the upload.
 
-The dashboard can list and discard drafts but **never** confirm them; see
-[`http-api.md`](http-api.md#dashboard-and-the-confirm-token).
+The dashboard can list and discard drafts, and confirm send drafts by their opaque id,
+with the same checks as a confirm by token; see
+[`http-api.md`](http-api.md#dashboard-and-the-confirm-token) and
+[ADR 0011](adr/0011-let-the-dashboard-confirm-sends.md).
 
 ### Cancellation
 

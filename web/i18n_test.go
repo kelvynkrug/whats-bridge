@@ -17,7 +17,51 @@ var (
 	htmlAttrRE    = regexp.MustCompile(`data-i18n-attr="([^"]+)"`)
 	jsCallRE      = regexp.MustCompile(`\bt\('([\w.]+)'\s*[,)]`)
 	jsPluralRE    = regexp.MustCompile(`\btn\('([\w.]+)'\s*,`)
+	jsChoiceRE    = regexp.MustCompile(`\bt\([^()]*?\? '([\w.]+)' : '([\w.]+)'`)
+	jsDynamicRE   = regexp.MustCompile(`\bt\('([\w.]+\.)' \+`)
+	jsMapKeyRE    = regexp.MustCompile(`(?:^|[{,]\s*)'?([\w.]+)'?:`)
+	jsAckRE       = regexp.MustCompile(`\['\w+', '([\w.]+)'\]`)
 )
+
+// dynamicKeys are the keys app.js builds at runtime: prefix + a key of the named table
+// (+ each suffix). A new t('prefix.' + ...) call has to be listed here, so its table is
+// checked against the dictionaries.
+var dynamicKeys = []struct {
+	prefix   string
+	table    string
+	suffixes []string
+	extra    []string
+}{
+	{prefix: "window.", table: "WINDOWS", suffixes: []string{".range", ".bucket", ".vs"}},
+	{prefix: "session.", table: "INSTANCE_STATE"},
+	{prefix: "session.", table: "SESSION"},
+	{prefix: "gateerr.", table: "GATE_ERRORS"},
+	{prefix: "gateerr.RATE_LIMITED.", table: "RATE_SCOPES", extra: []string{"other"}},
+	{prefix: "warning.", table: "WARNING_CLASS"},
+	{prefix: "stage.", table: "STAGES"},
+	{prefix: "media.", table: "MEDIA_ICON"},
+	{prefix: "audit.", table: "AUDIT"},
+	{prefix: "status.", table: "STATUSES"},
+}
+
+// tableKeys reads the keys of `var NAME = { ... };` in app.js.
+func tableKeys(t *testing.T, js, name string) []string {
+	t.Helper()
+	m := regexp.MustCompile(`(?s)\n  var ` + name + ` = \{(.*?)\};`).FindStringSubmatch(js)
+	if m == nil {
+		t.Fatalf("table %s not found in app.js", name)
+	}
+	var keys []string
+	for _, line := range strings.Split(m[1], "\n") {
+		for _, k := range jsMapKeyRE.FindAllStringSubmatch(strings.TrimSpace(line), -1) {
+			keys = append(keys, k[1])
+		}
+	}
+	if len(keys) == 0 {
+		t.Fatalf("table %s has no keys", name)
+	}
+	return keys
+}
 
 func readFile(t *testing.T, name string) string {
 	t.Helper()
@@ -125,6 +169,62 @@ func TestEveryUsedKeyExists(t *testing.T) {
 	for _, m := range jsPluralRE.FindAllStringSubmatch(js, -1) {
 		check("app.js", m[1]+".one")
 		check("app.js", m[1]+".other")
+	}
+	choices := jsChoiceRE.FindAllStringSubmatch(js, -1)
+	if len(choices) == 0 {
+		t.Error("no t(cond ? 'a' : 'b') call found in app.js")
+	}
+	for _, m := range choices {
+		check("app.js", m[1])
+		check("app.js", m[2])
+	}
+	acks := jsAckRE.FindAllStringSubmatch(js, -1)
+	if len(acks) == 0 {
+		t.Error("no ACKS entry found in app.js")
+	}
+	for _, m := range acks {
+		check("app.js ACKS", m[1])
+	}
+}
+
+// Keys built at runtime never show up as literals: each table they are built from is
+// checked against the dictionaries, and every dynamic call has to be a known one.
+func TestEveryDynamicKeyExists(t *testing.T) {
+	en := dictionaries(t)["en"]
+	js := readFile(t, "app.js")
+	known := map[string]bool{}
+	for _, d := range dynamicKeys {
+		known[d.prefix] = true
+		suffixes := d.suffixes
+		if len(suffixes) == 0 {
+			suffixes = []string{""}
+		}
+		for _, key := range append(tableKeys(t, js, d.table), d.extra...) {
+			for _, suffix := range suffixes {
+				if _, ok := en[d.prefix+key+suffix]; !ok {
+					t.Errorf("%s has %q, but there is no key %q", d.table, key, d.prefix+key+suffix)
+				}
+			}
+		}
+	}
+	for _, m := range jsDynamicRE.FindAllStringSubmatch(js, -1) {
+		if !known[m[1]] {
+			t.Errorf("app.js builds keys with the prefix %q, which dynamicKeys does not list", m[1])
+		}
+	}
+}
+
+// t() returns plain text: markup only works through data-i18n, so a string used from the
+// code must not carry tags, which would show up literally.
+func TestStringsUsedFromCodeHaveNoMarkup(t *testing.T) {
+	dicts := dictionaries(t)
+	js := readFile(t, "app.js")
+	for _, m := range jsCallRE.FindAllStringSubmatch(js, -1) {
+		for lang, dict := range dicts {
+			if strings.Contains(dict[m[1]], "<") {
+				t.Errorf("%s: key %q is used through t() and has markup", lang, m[1])
+			}
+		}
 	}
 }
 
