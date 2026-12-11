@@ -83,7 +83,7 @@ func TestRenderSystemdUnit(t *testing.T) {
 	out := renderSystemdUnit(serviceSpec{Binary: `/home/u/my bin/whats-bridge`, Home: "/home/u/.whats-bridge 100%", Port: 7790})
 	for _, line := range []string{
 		`ExecStart="/home/u/my bin/whats-bridge" daemon`,
-		`WorkingDirectory="/home/u/.whats-bridge 100%%"`,
+		`WorkingDirectory=/home/u/.whats-bridge 100%%`,
 		`Environment="WA_BRIDGE_HOME=/home/u/.whats-bridge 100%%"`,
 		`Environment="WA_BRIDGE_PORT=7790"`,
 		`Environment="PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"`,

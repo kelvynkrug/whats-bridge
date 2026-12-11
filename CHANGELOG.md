@@ -22,4 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   data from an earlier Node.js bridge built on Baileys.
 - Docker image and compose file.
 
+### Fixed
+
+- systemd user unit: `WorkingDirectory` is no longer quoted, which systemd rejects as a
+  non-absolute path, so `service install` now actually starts the daemon on Linux (#19).
+
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main
