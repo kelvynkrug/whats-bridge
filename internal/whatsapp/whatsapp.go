@@ -1,0 +1,219 @@
+// Package whatsapp is the single WhatsApp connection of the daemon, on top of whatsmeow.
+// It owns the session (session.db), pairing, ingestion of live, offline and history
+// messages, edits and revokes, the LID to phone mapping, and the raw send primitives the
+// gate and the media layer use. The rest of the daemon talks to WhatsApp only through
+// Conn.
+//
+// Store access goes through the consumer-side Store interface; the raw_json codec (rawmsg
+// by default) and the media file removal can be replaced through Deps.
+package whatsapp
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+
+	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/rawmsg"
+	"github.com/kelvynkrug/whats-bridge/internal/store"
+)
+
+// ErrNotConnected is returned by actions that need a WhatsApp client when there is none.
+var ErrNotConnected = errors.New("whatsapp not connected")
+
+// ErrRawUnavailable is returned by Download and IsViewOnce when the message has no usable
+// raw_json (unknown id, deleted message or unreadable JSON).
+var ErrRawUnavailable = errors.New("raw message unavailable")
+
+// ErrNoMedia is returned by Download when the message has no downloadable media.
+var ErrNoMedia = errors.New("message has no downloadable media")
+
+// Store is what the connection needs from the database. *store.Store implements it.
+type Store interface {
+	InsertMessageIfNew(m domain.StoredMessage, rawJSON string) (bool, error)
+	UpsertMessage(m domain.StoredMessage, rawJSON string) error
+	GetMessage(id string) (*domain.StoredMessage, error)
+	GetRawJSON(id string) (string, error)
+	ListMessages(chatJID string, limit int, since *int64) ([]domain.StoredMessage, error)
+	ApplyMessageChange(c domain.MessageChange) (store.MessageChangeResult, error)
+	ListStoredMessageChanges() ([]store.StoredMessageChange, error)
+	DropMessage(id string) error
+	UpsertChat(c domain.ChatSummary) error
+	ClearUnread(chatJID string) error
+	UpsertContact(c domain.ContactRecord) error
+	FillMissingSenderNames() (int, error)
+	ListDirectPhoneChats() ([]string, error)
+	MergeChat(from, to string) (int, error)
+	ReplaceGroupParticipants(groupJID string, participants []domain.GroupParticipant, now int64) error
+	ListGroupParticipants(groupJID string) ([]domain.GroupParticipant, error)
+	GroupParticipantsSyncedAt(groupJID string) (*int64, error)
+}
+
+// Deps are the dependencies of a Conn.
+type Deps struct {
+	Store Store
+	Log   *slog.Logger
+	// SessionDBPath is the whatsmeow sqlstore file (config.SessionDBPath). It is a secret.
+	SessionDBPath string
+	// MediaDir is where downloaded media lives, to remove the files of a deleted message.
+	MediaDir string
+	// HistoryDays is how many days of history are imported at pairing; 0 disables it.
+	HistoryDays int
+	// DeviceName is the name shown in "Linked devices" on the phone, read only at pairing.
+	DeviceName string
+	// LogLevel is config.LogLevel. whatsmeow logs at warn, or info when it is "debug".
+	LogLevel string
+	// ProtocolDebug is config.ProtocolDebug (WA_PROTOCOL_DEBUG): whatsmeow logs at debug.
+	ProtocolDebug bool
+	// EncodeRaw builds the raw_json of a message (protojson WebMessageInfo). Nil uses
+	// rawmsg.Encode.
+	EncodeRaw func(info *types.MessageInfo, msg *waE2E.Message) (string, error)
+	// DecodeRaw parses a raw_json. Nil uses rawmsg.Decode.
+	DecodeRaw func(raw string) (*waWeb.WebMessageInfo, error)
+	// RemoveMediaFiles removes a deleted message's media from disk. Nil uses a built-in
+	// version that never deletes outside mediaDir.
+	RemoveMediaFiles func(files domain.MediaFiles, mediaDir string) error
+}
+
+// Conn is the WhatsApp connection, unique for the whole daemon.
+type Conn struct {
+	store       Store
+	log         *slog.Logger
+	baseLog     *slog.Logger
+	sessionPath string
+	mediaDir    string
+	historyDays int
+	deviceName  string
+	waLogLevel  slog.Level
+	encodeRaw   func(info *types.MessageInfo, msg *waE2E.Message) (string, error)
+	decodeRaw   func(raw string) (*waWeb.WebMessageInfo, error)
+	removeMedia func(files domain.MediaFiles, mediaDir string) error
+	now         func() time.Time
+
+	bg     context.Context
+	cancel context.CancelFunc
+
+	mu               sync.Mutex
+	client           waClient
+	factory          clientFactory
+	container        *sqlstore.Container
+	state            domain.SessionState
+	closed           bool
+	fatal            bool
+	reconnectAttempt int
+	reconnectTimer   *time.Timer
+	listeners        []func(domain.StoredMessage)
+	quota            *domain.NewChatQuota
+	quotaKnown       bool
+	reachoutActive   bool
+	reachoutEnds     time.Time
+}
+
+// New builds a connection. Nothing touches the session or the network until Connect.
+func New(deps Deps) *Conn {
+	log := deps.Log
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	remove := deps.RemoveMediaFiles
+	if remove == nil {
+		remove = removeMediaFiles
+	}
+	encode, decode := deps.EncodeRaw, deps.DecodeRaw
+	if encode == nil {
+		encode = rawmsg.Encode
+	}
+	if decode == nil {
+		decode = rawmsg.Decode
+	}
+	bg, cancel := context.WithCancel(context.Background())
+	c := &Conn{
+		store:       deps.Store,
+		log:         log.With("module", "whatsapp"),
+		baseLog:     log,
+		sessionPath: deps.SessionDBPath,
+		mediaDir:    deps.MediaDir,
+		historyDays: deps.HistoryDays,
+		deviceName:  deps.DeviceName,
+		waLogLevel:  waLogLevel(deps.LogLevel, deps.ProtocolDebug),
+		encodeRaw:   encode,
+		decodeRaw:   decode,
+		removeMedia: remove,
+		now:         time.Now,
+		bg:          bg,
+		cancel:      cancel,
+	}
+	c.state = domain.SessionState{State: domain.SessionConnecting, Since: c.nowMs()}
+	return c
+}
+
+func (c *Conn) nowMs() int64 { return c.now().UnixMilli() }
+
+// SessionState is the current session state, for GET /session and the dashboard.
+func (c *Conn) SessionState() domain.SessionState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.state
+	if s.Me != nil {
+		me := *s.Me
+		s.Me = &me
+	}
+	return s
+}
+
+// OnMessage registers a callback for each new incoming message (live or offline queue,
+// never history or a redelivery). Several callbacks are supported. Callbacks run inside
+// the whatsmeow event handler and must not block.
+func (c *Conn) OnMessage(cb func(domain.StoredMessage)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.listeners = append(c.listeners, cb)
+}
+
+// current returns the active client, or nil.
+func (c *Conn) current() waClient {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.client
+}
+
+// isCurrent reports whether cl is the active client. Events of a retired client are
+// ignored, so its disconnect never schedules a reconnect next to the new client.
+func (c *Conn) isCurrent(cl waClient) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return cl != nil && c.client == cl
+}
+
+// requireClient returns the active client or ErrNotConnected.
+func (c *Conn) requireClient() (waClient, error) {
+	cl := c.current()
+	if cl == nil {
+		return nil, ErrNotConnected
+	}
+	return cl, nil
+}
+
+// encode builds the raw_json of a message.
+func (c *Conn) encode(info *types.MessageInfo, msg *waE2E.Message) (string, error) {
+	return c.encodeRaw(info, msg)
+}
+
+// decode parses a raw_json; "" or an unreadable value gives nil.
+func (c *Conn) decode(raw string) *waWeb.WebMessageInfo {
+	if raw == "" {
+		return nil
+	}
+	wm, err := c.decodeRaw(raw)
+	if err != nil {
+		return nil
+	}
+	return wm
+}

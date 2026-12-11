@@ -1,0 +1,223 @@
+package whatsapp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	waLog "go.mau.fi/whatsmeow/util/log"
+	"google.golang.org/protobuf/proto"
+
+	// SQLite driver for the session store, registered as "sqlite".
+	_ "modernc.org/sqlite"
+
+	wbstore "github.com/kelvynkrug/whats-bridge/internal/store"
+)
+
+const (
+	// mediaResponseHeaderTimeout bounds the wait for the CDN to start answering a media
+	// request. The body is bounded by the request context (mediaDownloadTimeout).
+	mediaResponseHeaderTimeout = time.Minute
+	// mediaDownloadTimeout bounds a whole media download, so a body that stalls midway
+	// does not hold the media job forever.
+	mediaDownloadTimeout = 5 * time.Minute
+)
+
+// waClient is the part of a whatsmeow client the connection uses. *realClient wraps a
+// *whatsmeow.Client; tests use a fake.
+type waClient interface {
+	Connect() error
+	Disconnect()
+	// ResetConnection drops the socket so that a Disconnected event follows.
+	ResetConnection()
+	Logout(ctx context.Context) error
+	GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error)
+	AddEventHandlerWithSuccessStatus(handler whatsmeow.EventHandlerWithSuccessStatus) uint32
+	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
+	SendPresence(ctx context.Context, state types.Presence) error
+	SendChatPresence(ctx context.Context, jid types.JID, state types.ChatPresence, media types.ChatPresenceMedia) error
+	MarkRead(ctx context.Context, ids []types.MessageID, timestamp time.Time, chat, sender types.JID, receiptTypeExtra ...types.ReceiptType) error
+	Upload(ctx context.Context, plaintext []byte, appInfo whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
+	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
+	GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, error)
+
+	// HasSession reports whether the device store holds a paired account.
+	HasSession() bool
+	// OwnJID is the account's phone JID without device, or an empty JID.
+	OwnJID() types.JID
+	// PushName is the account's own push name, "" until app state sync delivers it.
+	PushName() string
+	// DeleteSession removes the device from the session store.
+	DeleteSession(ctx context.Context) error
+	// PNForLID returns the phone JID behind a LID, or an empty JID.
+	PNForLID(ctx context.Context, lid types.JID) (types.JID, error)
+	// LIDForPN returns the LID of a phone JID, or an empty JID.
+	LIDForPN(ctx context.Context, pn types.JID) (types.JID, error)
+	// ContactPushNames returns the push names whatsmeow keeps in the session store.
+	ContactPushNames(ctx context.Context) (map[types.JID]string, error)
+	// SendMexIQ runs a MEX (GraphQL) query.
+	SendMexIQ(ctx context.Context, queryID string, variables any) (json.RawMessage, error)
+}
+
+// realClient adapts *whatsmeow.Client to waClient.
+type realClient struct {
+	*whatsmeow.Client
+}
+
+func (r *realClient) HasSession() bool { return r.Store.ID != nil }
+
+func (r *realClient) OwnJID() types.JID {
+	if r.Store.ID == nil {
+		return types.EmptyJID
+	}
+	return r.Store.ID.ToNonAD()
+}
+
+func (r *realClient) PushName() string { return r.Store.PushName }
+
+func (r *realClient) ContactPushNames(ctx context.Context) (map[types.JID]string, error) {
+	all, err := r.Store.Contacts.GetAllContacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[types.JID]string, len(all))
+	for jid, info := range all {
+		if info.PushName != "" {
+			names[jid] = info.PushName
+		}
+	}
+	return names, nil
+}
+
+func (r *realClient) DeleteSession(ctx context.Context) error { return r.Store.Delete(ctx) }
+
+func (r *realClient) PNForLID(ctx context.Context, lid types.JID) (types.JID, error) {
+	return r.Store.LIDs.GetPNForLID(ctx, lid)
+}
+
+func (r *realClient) LIDForPN(ctx context.Context, pn types.JID) (types.JID, error) {
+	return r.Store.LIDs.GetLIDForPN(ctx, pn)
+}
+
+func (r *realClient) SendMexIQ(ctx context.Context, queryID string, variables any) (json.RawMessage, error) {
+	// The new-chat quota is only reachable through a MEX query (ADR 0008).
+	return r.DangerousInternals().SendMexIQ(ctx, queryID, variables) //nolint:staticcheck // no public API for MEX queries
+}
+
+// clientFactory creates clients over the session store: the saved device, or a new one
+// for a fresh pairing.
+type clientFactory interface {
+	Existing(ctx context.Context) (waClient, error)
+	Fresh(ctx context.Context) (waClient, error)
+}
+
+// sqlFactory is the real clientFactory, over the whatsmeow sqlstore container.
+type sqlFactory struct {
+	container *sqlstore.Container
+	log       waLog.Logger
+	conn      *Conn
+}
+
+func (f *sqlFactory) Existing(ctx context.Context) (waClient, error) {
+	device, err := f.container.GetFirstDevice(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load device from session store: %w", err)
+	}
+	return f.wrap(device), nil
+}
+
+func (f *sqlFactory) Fresh(_ context.Context) (waClient, error) {
+	return f.wrap(f.container.NewDevice()), nil
+}
+
+func (f *sqlFactory) wrap(device *store.Device) waClient {
+	cli := whatsmeow.NewClient(device, f.log.Sub("Client"))
+	// The ack only goes out after the message is in the database: a crash in between
+	// makes the server deliver it again instead of losing it.
+	cli.SynchronousAck = true
+	// Outgoing messages are kept by whatsmeow for retry receipts across restarts.
+	// GetMessageForRetry is only a fallback.
+	cli.UseRetryMessageStore = true
+	cli.GetMessageForRetry = f.conn.getMessageForRetry
+	// Reconnection is ours, with exponential backoff (see scheduleReconnect).
+	cli.EnableAutoReconnect = false
+	cli.SetMediaHTTPClient(mediaHTTPClient())
+	return &realClient{Client: cli}
+}
+
+// mediaHTTPClient is whatsmeow's default media client plus a response header timeout, so
+// a CDN that accepts the connection and never answers does not hold a download forever.
+func mediaHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ResponseHeaderTimeout = mediaResponseHeaderTimeout
+	return &http.Client{Transport: transport}
+}
+
+// sessionDSN is the modernc SQLite DSN of the session store, built like the app database
+// one. The _foreign_keys=on of the whatsmeow docs is for the mattn driver; modernc needs
+// _pragma.
+func sessionDSN(path string) string { return wbstore.DSN(path) }
+
+// configureDeviceProps sets the name shown in "Linked devices" and limits the history
+// the phone sends at pairing. The user agent platform stays WEB: SendMexIQ refuses MACOS.
+func configureDeviceProps(deviceName string, historyDays int) {
+	if deviceName != "" {
+		store.DeviceProps.Os = proto.String(deviceName)
+	}
+	// Shown as "Google Chrome (<name>)" on the phone.
+	store.DeviceProps.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum()
+	if historyDays > 0 {
+		store.DeviceProps.HistorySyncConfig.RecentSyncDaysLimit = proto.Uint32(uint32(historyDays))
+	}
+}
+
+// slogBridge sends whatsmeow logs to slog. Below min nothing is formatted.
+type slogBridge struct {
+	log    *slog.Logger
+	min    slog.Level
+	module string
+}
+
+// waLogLevel is the minimum level of the whatsmeow logger: warn by default, info with
+// LOG_LEVEL=debug, and debug only with WA_PROTOCOL_DEBUG. whatsmeow debug logs dump
+// protocol nodes and can contain session material, so they are opt-in on their own.
+func waLogLevel(logLevel string, protocolDebug bool) slog.Level {
+	switch {
+	case protocolDebug:
+		return slog.LevelDebug
+	case logLevel == "debug" || logLevel == "trace":
+		return slog.LevelInfo
+	default:
+		return slog.LevelWarn
+	}
+}
+
+// newWALogger returns the whatsmeow logger, dropping everything below min.
+func newWALogger(log *slog.Logger, min slog.Level) waLog.Logger {
+	return slogBridge{log: log, min: min, module: "whatsmeow"}
+}
+
+func (b slogBridge) emit(level slog.Level, msg string, args []any) {
+	if level < b.min {
+		return
+	}
+	b.log.Log(context.Background(), level, fmt.Sprintf(msg, args...), "module", b.module)
+}
+
+func (b slogBridge) Warnf(msg string, args ...any)  { b.emit(slog.LevelWarn, msg, args) }
+func (b slogBridge) Errorf(msg string, args ...any) { b.emit(slog.LevelError, msg, args) }
+func (b slogBridge) Infof(msg string, args ...any)  { b.emit(slog.LevelInfo, msg, args) }
+func (b slogBridge) Debugf(msg string, args ...any) { b.emit(slog.LevelDebug, msg, args) }
+func (b slogBridge) Sub(module string) waLog.Logger {
+	return slogBridge{log: b.log, min: b.min, module: b.module + "/" + module}
+}
