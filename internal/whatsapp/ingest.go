@@ -518,33 +518,95 @@ func (c *Conn) mergeSplitChats(cl waClient) {
 	}
 }
 
-// syncContactNames copies the push names whatsmeow already keeps (from the history sync
-// list and from messages) into contacts, then names the messages that lack one. It covers
-// the names that arrived before this version stored them, and costs one pass per connect.
+// syncContactNames copies the names whatsmeow already keeps into contacts: the push names
+// (from the history sync list and from messages) and the names saved in the address book
+// (from the app state sync). Then it names the messages that lack one. It covers the names
+// that arrived before this version stored them, and costs one pass per connect.
+//
+// It runs again when the address book finishes a full sync: on a fresh pairing that sync
+// ends after the connection opens, and whatsmeow stores it without one event per contact.
+// A saved name the session store no longer has was removed on the phone and is cleared.
 func (c *Conn) syncContactNames(cl waClient) {
-	names, err := cl.ContactPushNames(c.bg)
+	c.namesMu.Lock()
+	defer c.namesMu.Unlock()
+	names, err := cl.ContactNames(c.bg)
 	if err != nil {
 		c.log.Warn("failed to read contact names from the session store", "error", err)
 		return
 	}
 	stored := 0
-	for jid, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" || name == "-" {
+	var saved []string
+	var records []domain.ContactRecord
+	for jid, n := range names {
+		push, name := strings.TrimSpace(n.Push), strings.TrimSpace(n.Saved)
+		if push == "-" {
+			push = ""
+		}
+		if push == "" && name == "" {
 			continue
 		}
-		if c.savePushName(c.bg, cl, jid.ToNonAD(), types.EmptyJID, name) {
-			stored++
+		recs := c.contactRecords(c.bg, cl, jid.ToNonAD(), types.EmptyJID, push, name)
+		if len(recs) == 0 {
+			continue
+		}
+		stored++
+		records = append(records, recs...)
+		if name != "" {
+			for _, r := range recs {
+				saved = append(saved, r.JID)
+			}
 		}
 	}
-	c.log.Info("contact names synced from the session store", "names", stored)
+	if c.bg.Err() != nil {
+		// Shutting down: the lookups above may have failed halfway, and a short list would
+		// clear names that are still saved.
+		return
+	}
+	if err := c.store.UpsertContacts(records); err != nil {
+		// Without the names of this pass, clearing the others would wipe saved names.
+		c.log.Warn("failed to store contact names", "error", err)
+		return
+	}
+	// A session with no saved name at all has not received the address book yet (a device
+	// just paired again): nothing can be told apart as removed.
+	cleared := 0
+	if len(saved) > 0 {
+		if cleared, err = c.store.KeepSavedNames(saved); err != nil {
+			c.log.Warn("failed to clear the names of removed contacts", "error", err)
+		}
+	}
+	c.log.Info("contact names synced from the session store", "contacts", stored, "removed", cleared)
 	c.fillSenderNames()
 }
 
-// savePushName records name for jid and for its alternate JID (LID <-> phone), resolving
-// the alternate through the session store when it is not given.
-func (c *Conn) savePushName(ctx context.Context, cl waClient, jid, alt types.JID, name string) bool {
-	var lid, phone types.JID
+// forgetSavedName clears the address book name of a contact the owner removed.
+func (c *Conn) forgetSavedName(ctx context.Context, cl waClient, jid, alt types.JID) {
+	c.namesMu.Lock()
+	defer c.namesMu.Unlock()
+	phone, lid, ok := c.bothJIDs(ctx, cl, jid, alt)
+	if !ok {
+		return
+	}
+	if err := c.store.ClearSavedName(jidStrings(phone, lid)...); err != nil {
+		c.log.Warn("failed to clear the name of a removed contact", "error", err)
+	}
+}
+
+// jidStrings returns the non-empty JIDs, as stored in contacts.
+func jidStrings(jids ...types.JID) []string {
+	var out []string
+	for _, j := range jids {
+		if !j.IsEmpty() {
+			out = append(out, j.ToNonAD().String())
+		}
+	}
+	return out
+}
+
+// bothJIDs returns the phone JID and the LID of a contact given one of them, resolving the
+// other through the session store when alt does not carry it. Either may come back empty;
+// ok is false for anything that is not a person.
+func (c *Conn) bothJIDs(ctx context.Context, cl waClient, jid, alt types.JID) (phone, lid types.JID, ok bool) {
 	switch jid.Server {
 	case types.HiddenUserServer:
 		lid, phone = jid, alt
@@ -557,26 +619,56 @@ func (c *Conn) savePushName(ctx context.Context, cl waClient, jid, alt types.JID
 			lid, _ = cl.LIDForPN(ctx, jid)
 		}
 	default:
+		return types.EmptyJID, types.EmptyJID, false
+	}
+	return phone, lid, true
+}
+
+// savePushName records the push name of jid and of its alternate JID.
+func (c *Conn) savePushName(ctx context.Context, cl waClient, jid, alt types.JID, name string) bool {
+	return c.saveContactNames(ctx, cl, jid, alt, name, "")
+}
+
+// saveContactNames records the names of jid and of its alternate JID (LID <-> phone),
+// resolving the alternate through the session store when it is not given. An empty name is
+// left as it is in the store.
+func (c *Conn) saveContactNames(ctx context.Context, cl waClient, jid, alt types.JID, push, saved string) bool {
+	records := c.contactRecords(ctx, cl, jid, alt, push, saved)
+	if len(records) == 0 {
 		return false
 	}
-	ok := true
-	if !phone.IsEmpty() {
-		if err := c.store.UpsertContact(domain.ContactRecord{JID: phone.ToNonAD().String(), PushName: &name}); err != nil {
-			c.log.Warn("failed to store contact name", "error", err)
-			ok = false
-		}
+	if err := c.store.UpsertContacts(records); err != nil {
+		c.log.Warn("failed to store contact name", "error", err)
+		return false
 	}
-	if !lid.IsEmpty() {
-		rec := domain.ContactRecord{JID: lid.ToNonAD().String(), PushName: &name}
-		if !phone.IsEmpty() {
+	return true
+}
+
+// contactRecords builds the contact rows that carry the names of jid: one for the phone
+// and one for the LID, whichever are known. The LID row also records its phone.
+func (c *Conn) contactRecords(ctx context.Context, cl waClient, jid, alt types.JID, push, saved string) []domain.ContactRecord {
+	phone, lid, ok := c.bothJIDs(ctx, cl, jid, alt)
+	if !ok {
+		return nil
+	}
+	var out []domain.ContactRecord
+	for _, j := range []types.JID{phone, lid} {
+		if j.IsEmpty() {
+			continue
+		}
+		rec := domain.ContactRecord{JID: j.ToNonAD().String()}
+		if push != "" {
+			rec.PushName = &push
+		}
+		if saved != "" {
+			rec.SavedName = &saved
+		}
+		if j == lid && !phone.IsEmpty() {
 			rec.PhoneJID = domain.Ptr(phone.ToNonAD().String())
 		}
-		if err := c.store.UpsertContact(rec); err != nil {
-			c.log.Warn("failed to store contact name", "error", err)
-			ok = false
-		}
+		out = append(out, rec)
 	}
-	return ok
+	return out
 }
 
 // fillSenderNames names the stored messages that arrived before their sender's name.

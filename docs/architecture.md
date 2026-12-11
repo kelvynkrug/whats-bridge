@@ -515,7 +515,7 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 6. Column order and names match the original schema,
+This is the schema after migration 7. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql
@@ -544,7 +544,8 @@ CREATE TABLE IF NOT EXISTS group_participants (
 
 CREATE TABLE IF NOT EXISTS contacts (
   jid TEXT PRIMARY KEY, push_name TEXT, alias TEXT, phone_jid TEXT,
-  last_inbound_at INTEGER, last_outbound_at INTEGER);
+  last_inbound_at INTEGER, last_outbound_at INTEGER,
+  saved_name TEXT);                          -- migration 7
 CREATE INDEX IF NOT EXISTS idx_contacts_alias ON contacts(alias);
 
 CREATE TABLE IF NOT EXISTS drafts (
@@ -590,6 +591,7 @@ published step is never edited.
 | 4 | `sends.first_contact` column (idempotent), counted by the daily new contacts limit |
 | 5 | deletes `unknown` rows that are album headers or media copies (HD, motion photo) stored before the ingestion filter existed |
 | 6 | `messages.edited_at` and `messages.deleted_at` columns (idempotent). Edits and revokes stored as `unknown` are reapplied at boot by `reapplyStoredChanges`, which can read the content |
+| 7 | `contacts.saved_name` column (idempotent), the name saved in the address book. It is filled from the session store on the next connect and whenever the address book finishes a full sync |
 
 Steps 3 and 5 match on `raw_json` with `json_valid` guards, both by enum name and by enum
 number; invalid `raw_json` is left alone.
@@ -648,13 +650,17 @@ syntax error in `MATCH`. `remove_diacritics` makes "acao" find "ação".
 - `upsertMessage` keeps a `media_state` that is already `ready`, `failed` or `expired` when
   the same message is redelivered.
 - `resolveContact` returns a list **ordered by confidence**, with `score` and `reason`
-  (alias, then exact name, then partial name, then number). In number mode it also matches
+  (alias, then exact name, then partial name, then number). A contact has up to two names:
+  `saved_name`, the one the account owner saved in the address book, and `push_name`, the
+  one the contact chose for their own profile. Both are searched and the best match counts;
+  the `name` returned is the saved one when there is one. In number mode it also matches
   `phone_jid`. If the same person matches twice, by the phone JID and by a LID whose
-  `phone_jid` is that phone, only the phone entry stays: that is not ambiguity. A single
+  `phone_jid` is that phone, only the phone entry stays, with the better score of the two:
+  that is not ambiguity. A single
   match is never returned implicitly when there are several; ambiguity is information the
   gate uses.
 - `resolveGroupParticipant` follows the same rules but is **scoped to the group**. A
-  participant's name comes from `contacts` (push name or alias), because WhatsApp does not
+  participant's name comes from `contacts` (saved name, push name or alias), because WhatsApp does not
   send participant names; someone who never spoke in the group can only be found by number.
 - Group participants are cached for one hour; `?refresh=true` forces a fetch.
 
@@ -1070,7 +1076,14 @@ accepted differences, useful when migrating from it:
   chats already split between phone and LID are merged on connect, so the same person no
   longer shows up as two conversations (history by phone, live messages by LID).
 - Contact names come from the history push name list and the session store too, and fill
-  the sender of history messages, which arrive without a name.
+  the sender of history messages, which arrive without a name. The names saved in the
+  address book come from the session store, on connect and when the address book finishes
+  a full sync (`AppStateSyncComplete`, which is how a fresh pairing delivers them), and
+  from the app state `Contact` event for later changes. A contact removed on the phone
+  loses the saved name. Saved names are used to resolve a contact or a group member and as
+  the name of a chat that has none (chat list, search, previews), never as a message
+  sender name. The sync writes all names in one transaction and is serialized with live
+  address book changes.
 - Media labels stored as message text (`[Imagem enviada]`, `[Áudio enviado]`...) stay in
   Portuguese, so imported history and new messages read and search the same way.
 - **Message capping.** Baileys delivered `message-capping.update` pushes and the quota was

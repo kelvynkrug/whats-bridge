@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -63,8 +64,8 @@ type waClient interface {
 	PNForLID(ctx context.Context, lid types.JID) (types.JID, error)
 	// LIDForPN returns the LID of a phone JID, or an empty JID.
 	LIDForPN(ctx context.Context, pn types.JID) (types.JID, error)
-	// ContactPushNames returns the push names whatsmeow keeps in the session store.
-	ContactPushNames(ctx context.Context) (map[types.JID]string, error)
+	// ContactNames returns the contact names whatsmeow keeps in the session store.
+	ContactNames(ctx context.Context) (map[types.JID]contactNames, error)
 	// SendMexIQ runs a MEX (GraphQL) query.
 	SendMexIQ(ctx context.Context, queryID string, variables any) (json.RawMessage, error)
 }
@@ -85,18 +86,34 @@ func (r *realClient) OwnJID() types.JID {
 
 func (r *realClient) PushName() string { return r.Store.PushName }
 
-func (r *realClient) ContactPushNames(ctx context.Context) (map[types.JID]string, error) {
+// contactNames are the two names of a contact: Push is the one the contact chose for their
+// profile, Saved is the one the account owner saved in the address book.
+type contactNames struct {
+	Push  string
+	Saved string
+}
+
+func (r *realClient) ContactNames(ctx context.Context) (map[types.JID]contactNames, error) {
 	all, err := r.Store.Contacts.GetAllContacts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[types.JID]string, len(all))
+	names := make(map[types.JID]contactNames, len(all))
 	for jid, info := range all {
-		if info.PushName != "" {
-			names[jid] = info.PushName
+		n := contactNames{Push: info.PushName, Saved: savedName(info.FullName, info.FirstName)}
+		if n.Push != "" || n.Saved != "" {
+			names[jid] = n
 		}
 	}
 	return names, nil
+}
+
+// savedName is the address book name: the full name, or the first name alone.
+func savedName(full, first string) string {
+	if s := strings.TrimSpace(full); s != "" {
+		return s
+	}
+	return strings.TrimSpace(first)
 }
 
 func (r *realClient) DeleteSession(ctx context.Context) error { return r.Store.Delete(ctx) }

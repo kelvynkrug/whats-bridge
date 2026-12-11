@@ -204,7 +204,8 @@ ways to find the target:
   last message, with `name` filled in (contact name, or the real group subject). Use
   `only_unread: true` to see what is pending.
 - `wa_resolve_contact({ q })` when the human named the target. It matches aliases,
-  contact names, group names (also partially) and numbers, and returns a ranked list with
+  contact names (the one saved in the address book and the one the contact chose), group
+  names (also partially) and numbers, and returns a ranked list with
   `score` and `reason`.
 
 **If several candidates have close scores, ask the human.** Do not take the first one.

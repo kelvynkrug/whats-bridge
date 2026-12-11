@@ -49,10 +49,11 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateSendFirstContact,
 	migrateDropRedundantMessages,
 	migrateMessageChanges,
+	migrateContactSavedName,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 6
+const SchemaLatest = 7
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -272,6 +273,13 @@ func migrateMessageChanges(tx *sql.Tx) error {
 		return err
 	}
 	return addColumnIfMissing(tx, "messages", "deleted_at", "INTEGER")
+}
+
+// migrateContactSavedName is step 7: contacts.saved_name (idempotent), the name the account
+// owner saved in the address book. The WhatsApp layer fills it from the session store on
+// connect.
+func migrateContactSavedName(tx *sql.Tx) error {
+	return addColumnIfMissing(tx, "contacts", "saved_name", "TEXT")
 }
 
 // addColumnIfMissing adds a column to an existing table unless it is already there.

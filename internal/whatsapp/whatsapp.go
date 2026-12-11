@@ -48,6 +48,9 @@ type Store interface {
 	UpsertChat(c domain.ChatSummary) error
 	ClearUnread(chatJID string) error
 	UpsertContact(c domain.ContactRecord) error
+	UpsertContacts(contacts []domain.ContactRecord) error
+	ClearSavedName(jids ...string) error
+	KeepSavedNames(keep []string) (int, error)
 	FillMissingSenderNames() (int, error)
 	ListDirectPhoneChats() ([]string, error)
 	MergeChat(from, to string) (int, error)
@@ -100,6 +103,9 @@ type Conn struct {
 	bg     context.Context
 	cancel context.CancelFunc
 
+	// namesMu serializes the contact name sync with live address book changes, so a
+	// snapshot taken before a change is never written after it.
+	namesMu          sync.Mutex
 	mu               sync.Mutex
 	client           waClient
 	factory          clientFactory

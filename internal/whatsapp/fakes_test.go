@@ -312,6 +312,9 @@ func (s *fakeStore) UpsertContact(c domain.ContactRecord) error {
 	if c.PushName != nil {
 		old.PushName = c.PushName
 	}
+	if c.SavedName != nil {
+		old.SavedName = c.SavedName
+	}
 	if c.PhoneJID != nil {
 		old.PhoneJID = c.PhoneJID
 	}
@@ -322,6 +325,43 @@ func (s *fakeStore) UpsertContact(c domain.ContactRecord) error {
 		old.LastOutboundAt = c.LastOutboundAt
 	}
 	return nil
+}
+
+func (s *fakeStore) UpsertContacts(contacts []domain.ContactRecord) error {
+	for _, c := range contacts {
+		if err := s.UpsertContact(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *fakeStore) ClearSavedName(jids ...string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, jid := range jids {
+		if c := s.contacts[jid]; c != nil {
+			c.SavedName = nil
+		}
+	}
+	return nil
+}
+
+func (s *fakeStore) KeepSavedNames(keep []string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := map[string]bool{}
+	for _, jid := range keep {
+		kept[jid] = true
+	}
+	n := 0
+	for jid, c := range s.contacts {
+		if c.SavedName != nil && !kept[jid] && !(c.PhoneJID != nil && kept[*c.PhoneJID]) {
+			c.SavedName = nil
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *fakeStore) ReplaceGroupParticipants(groupJID string, participants []domain.GroupParticipant, now int64) error {
@@ -376,6 +416,7 @@ type fakeClient struct {
 	session     bool
 	lids        map[types.JID]types.JID
 	names       map[types.JID]string
+	savedNames  map[types.JID]string
 	sent        []*waE2E.Message
 	logoutErr   error
 	connectErr  error
@@ -524,12 +565,17 @@ func (f *fakeClient) OwnJID() types.JID { return f.own }
 
 func (f *fakeClient) PushName() string { return f.pushName }
 
-func (f *fakeClient) ContactPushNames(context.Context) (map[types.JID]string, error) {
+func (f *fakeClient) ContactNames(context.Context) (map[types.JID]contactNames, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make(map[types.JID]string, len(f.names))
+	out := make(map[types.JID]contactNames, len(f.names)+len(f.savedNames))
 	for k, v := range f.names {
-		out[k] = v
+		out[k] = contactNames{Push: v}
+	}
+	for k, v := range f.savedNames {
+		n := out[k]
+		n.Saved = v
+		out[k] = n
 	}
 	return out, nil
 }
