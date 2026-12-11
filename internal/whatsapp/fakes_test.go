@@ -356,7 +356,7 @@ func (s *fakeStore) KeepSavedNames(keep []string) (int, error) {
 	}
 	n := 0
 	for jid, c := range s.contacts {
-		if c.SavedName != nil && !kept[jid] && !(c.PhoneJID != nil && kept[*c.PhoneJID]) {
+		if c.SavedName != nil && !kept[jid] && (c.PhoneJID == nil || !kept[*c.PhoneJID]) {
 			c.SavedName = nil
 			n++
 		}
