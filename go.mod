@@ -5,7 +5,7 @@ go 1.26.12
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	go.mau.fi/whatsmeow v0.0.0-20261209130540-c9d56b97bb4c
+	go.mau.fi/whatsmeow v0.0.0-20261214203855-46e3a362c919
 	golang.org/x/sync v0.25.0
 	golang.org/x/text v0.44.0
 	google.golang.org/protobuf v1.36.12
