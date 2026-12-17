@@ -232,6 +232,13 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 		} else {
 			c.forgetSavedName(ctx, cl, jid, alt)
 		}
+	case *events.Receipt:
+		// The owner read the chat on another device: the phone, WhatsApp Web, the desktop app.
+		if e.IsFromMe && (e.Type == types.ReceiptTypeRead || e.Type == types.ReceiptTypeReadSelf) {
+			c.mirrorReadState(ctx, cl, e.Chat, true)
+		}
+	case *events.MarkChatAsRead:
+		c.mirrorReadState(ctx, cl, e.JID, e.Action.GetRead())
 	case *events.AppStateSyncComplete:
 		// The whole address book just landed in the session store, without Contact events.
 		if e.Name == appstate.WAPatchCriticalUnblockLow {

@@ -245,6 +245,15 @@ func (s *fakeStore) ClearUnread(chatJID string) error {
 	return nil
 }
 
+func (s *fakeStore) MarkUnread(chatJID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.chats[chatJID]; ok && c.UnreadCount == 0 {
+		c.UnreadCount = 1
+	}
+	return nil
+}
+
 func (s *fakeStore) ListDirectPhoneChats() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -512,6 +512,13 @@ func (s *Store) ClearUnread(chatJID string) error {
 	return err
 }
 
+// MarkUnread flags a read chat as unread, as WhatsApp does: one unread, never more than the
+// chat already had.
+func (s *Store) MarkUnread(chatJID string) error {
+	_, err := s.w.Exec(`UPDATE chats SET unread_count = 1 WHERE jid = ? AND unread_count = 0`, chatJID)
+	return err
+}
+
 // parseFramePaths reads frames_json, tolerating missing or corrupt content.
 func parseFramePaths(framesJSON *string) []string {
 	out := make([]string, 0)

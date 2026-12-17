@@ -47,6 +47,7 @@ type Store interface {
 	DropMessage(id string) error
 	UpsertChat(c domain.ChatSummary) error
 	ClearUnread(chatJID string) error
+	MarkUnread(chatJID string) error
 	UpsertContact(c domain.ContactRecord) error
 	UpsertContacts(contacts []domain.ContactRecord) error
 	ClearSavedName(jids ...string) error

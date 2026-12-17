@@ -237,6 +237,17 @@ func TestChatsUnreadAndNames(t *testing.T) {
 	if got := must(s.ListChats(10, true)); len(got) != 0 {
 		t.Fatalf("after clear: %+v", got)
 	}
+	ok(t, s.MarkUnread(ana))
+	ok(t, s.MarkUnread(ana))
+	if got := must(s.ListChats(10, true)); len(got) != 1 || got[0].UnreadCount != 1 {
+		t.Fatalf("marked unread: %+v", got)
+	}
+	ok(t, s.UpsertChat(domain.ChatSummary{JID: ana, UnreadCount: 2}))
+	ok(t, s.MarkUnread(ana))
+	if got := must(s.ListChats(10, true)); got[0].UnreadCount != 3 {
+		t.Fatalf("marking unread must keep a real count: %+v", got)
+	}
+	ok(t, s.ClearUnread(ana))
 	if got := must(s.GetChatName(ana)); str(got) != "Ana" {
 		t.Fatalf("name %q", str(got))
 	}

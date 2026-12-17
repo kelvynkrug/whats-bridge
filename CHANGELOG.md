@@ -30,5 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Contacts are now found by the name saved in the address book, not only by the name the
   contact chose for their own profile.
+- Unread counts follow the phone: a chat read on another device, or marked as read or
+  unread there, is read or unread here too.
 
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main

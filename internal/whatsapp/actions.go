@@ -359,6 +359,21 @@ func (c *Conn) MarkRead(ctx context.Context, chatJID string) error {
 	return c.store.ClearUnread(chatJID)
 }
 
+// mirrorReadState copies to the local unread counter a chat read, or marked unread, on
+// another device of the owner.
+func (c *Conn) mirrorReadState(ctx context.Context, cl waClient, chat types.JID, read bool) {
+	jid := c.canonicalChat(ctx, cl, chat).String()
+	var err error
+	if read {
+		err = c.store.ClearUnread(jid)
+	} else {
+		err = c.store.MarkUnread(jid)
+	}
+	if err != nil {
+		c.log.Warn("failed to mirror the read state", "chat", jid, "error", err)
+	}
+}
+
 // React sends an emoji reaction to a message.
 func (c *Conn) React(ctx context.Context, chatJID, messageID, emoji string) error {
 	cl, err := c.requireClient()
