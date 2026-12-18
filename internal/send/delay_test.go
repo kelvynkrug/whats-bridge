@@ -82,7 +82,7 @@ func TestPlanDelayStaysWithinDocumentedRanges(t *testing.T) {
 				if b.PauseAfterMs != 0 {
 					t.Errorf("last bubble has a pause (seed %d)", seed)
 				}
-			} else if b.PauseAfterMs < 800 || b.PauseAfterMs > 2500 {
+			} else if b.PauseAfterMs < 3000 || b.PauseAfterMs > 5500 {
 				t.Errorf("pauseAfterMs %d (seed %d)", b.PauseAfterMs, seed)
 			}
 		}

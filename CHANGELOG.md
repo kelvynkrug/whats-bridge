@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through the send gate, with the same preview and confirmations an agent gets.
 - `POST /gate/drafts/:id/confirm`: the dashboard can approve a pending send draft.
 
+### Changed
+
+- Sends go out one at a time, with a random wait of 60 to 90 seconds before a send to
+  someone other than the last recipient (`WA_SEND_GAP_MIN_SECONDS`,
+  `WA_SEND_GAP_MAX_SECONDS`).
+- The pause between bubbles is now 3 to 5.5 seconds.
+
 ### Fixed
 
 - Contacts are now found by the name saved in the address book, not only by the name the

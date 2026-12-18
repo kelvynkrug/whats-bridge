@@ -127,6 +127,8 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_SENDS_PER_DAY` | `40` | sends per rolling 24 hours |
 | `WA_NEW_CONTACTS_PER_DAY` | `3` | new conversations per 24 hours (`0` blocks them) |
 | `WA_CHAT_MIN_INTERVAL_SECONDS` | `30` | minimum interval between sends to the same chat (`0` disables) |
+| `WA_SEND_GAP_MIN_SECONDS` | `60` | sends go out one at a time; before a send to someone other than the last recipient, a random wait of at least this much after the last send ended (`0` with the max at `0` disables) |
+| `WA_SEND_GAP_MAX_SECONDS` | `90` | upper bound of that random wait |
 | `WA_QUIET_HOURS` | `23:00-07:00` | quiet hours: confirming a send requires `urgent: true` |
 | `WA_DRAFT_TTL_MS` | `300000` | how long a draft waits for confirmation |
 | `WA_SEND_MAX_DELAY_MS` | `45000` | cap on the simulated reading and typing time of one send |

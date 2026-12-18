@@ -93,6 +93,10 @@ type Config struct {
 	SendsPerDay       int
 	NewContactsPerDay int
 	ChatMinInterval   time.Duration
+	// SendGapMin and SendGapMax bound the random wait before a send to someone other than
+	// the last recipient (WA_SEND_GAP_MIN_SECONDS, WA_SEND_GAP_MAX_SECONDS).
+	SendGapMin time.Duration
+	SendGapMax time.Duration
 
 	HistoryDays      int
 	MediaConcurrency int
@@ -188,6 +192,8 @@ func Load() (*Config, error) {
 		{"WA_SEND_MAX_DELAY_MS", 45_000, time.Millisecond, &c.SendMaxDelay},
 		{"WA_DRAFT_TTL_MS", 300_000, time.Millisecond, &c.DraftTTL},
 		{"WA_CHAT_MIN_INTERVAL_SECONDS", 30, time.Second, &c.ChatMinInterval},
+		{"WA_SEND_GAP_MIN_SECONDS", 60, time.Second, &c.SendGapMin},
+		{"WA_SEND_GAP_MAX_SECONDS", 90, time.Second, &c.SendGapMax},
 	}
 	for _, d := range durations {
 		n, err := intEnv(d.name, d.fallback, 0)
@@ -195,6 +201,10 @@ func Load() (*Config, error) {
 			return nil, err
 		}
 		*d.dst = time.Duration(n) * d.unit
+	}
+
+	if c.SendGapMax < c.SendGapMin {
+		return nil, fmt.Errorf("WA_SEND_GAP_MAX_SECONDS (%v) is below WA_SEND_GAP_MIN_SECONDS (%v)", c.SendGapMax, c.SendGapMin)
 	}
 
 	if c.SendTyping, err = boolEnv("WA_SEND_TYPING", false); err != nil {

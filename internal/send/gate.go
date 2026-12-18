@@ -208,6 +208,12 @@ type Gate struct {
 	runMu   sync.Mutex
 	running map[string]*runningSend
 
+	// turn lets one send out at a time. lastChat and lastEnd, the last recipient and when
+	// its send ended, belong to whoever holds the turn.
+	turn     chan struct{}
+	lastChat string
+	lastEnd  time.Time
+
 	// quotaMu protects quotaState, the result of the last quota query.
 	quotaMu    sync.Mutex
 	quotaState string
@@ -225,6 +231,7 @@ func NewGate(deps Deps) *Gate {
 		blocklist:  deps.Blocklist,
 		now:        deps.Now,
 		running:    map[string]*runningSend{},
+		turn:       make(chan struct{}, 1),
 		quotaState: QuotaUnknown,
 	}
 	if g.log == nil {

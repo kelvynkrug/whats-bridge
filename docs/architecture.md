@@ -195,6 +195,8 @@ earlier bridge ([ADR 0009](adr/0009-run-side-by-side-with-the-earlier-bridge.md)
 | `WA_SENDS_PER_DAY` | `40` | sends in the last 24 hours, across all chats |
 | `WA_NEW_CONTACTS_PER_DAY` | `3` | first contacts (people you never talked to) in 24 hours; `0` forbids starting conversations |
 | `WA_CHAT_MIN_INTERVAL_SECONDS` | `30` | minimum interval between sends to the same chat (`0` disables) |
+| `WA_SEND_GAP_MIN_SECONDS` | `60` | sends go out one at a time; before a send to someone other than the last recipient, a random wait of at least this much after the last send ended (`0` with the max at `0` disables) |
+| `WA_SEND_GAP_MAX_SECONDS` | `90` | upper bound of that random wait |
 | `WA_HISTORY_DAYS` | `7` | days of history requested at pairing (`0` disables) |
 | `WA_DEVICE_NAME` | `whats-bridge` | name under "Linked devices" on the phone (up to 40 characters); applies to the next pairing only |
 | `WA_MEDIA_CONCURRENCY` | `10` | media items processed at the same time (each whisper run loads the model) |
@@ -791,7 +793,12 @@ anti-ban protection and must not be documented as such:
 - reading before starting: 1500 to 4000 ms;
 - typing: about 5 characters per second, with **log-normal jitter** (sigma about 0.25),
   capped at 20000 ms per bubble;
-- pause between bubbles: 800 to 2500 ms;
+- pause between bubbles: 3000 to 5500 ms (the original Node.js implementation used 800 to
+  2500 ms; the golden cases still check the algorithm with that range);
+- one send at a time: a confirmed send waits `queued` while another runs and, when it goes
+  to someone other than the last recipient, for a random gap between
+  `WA_SEND_GAP_MIN_SECONDS` and `WA_SEND_GAP_MAX_SECONDS` after the last send ended. A
+  cancel stops the wait at once. The ETA returned by the confirm does not include it;
 - the total is capped by `WA_SEND_MAX_DELAY_MS`; a plan over the cap is compressed
   proportionally, never truncated;
 - the `presence` callback passed by the gate is empty unless `WA_SEND_TYPING` is on (see

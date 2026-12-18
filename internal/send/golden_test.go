@@ -11,7 +11,8 @@ import (
 
 // golden_bubbles.json was produced by running the original Node.js implementation's compiled TypeScript
 // (splitBubbles, planDelay, compressPlan, applyMentionPlaceholders, mentionsForChunk)
-// over a synthetic corpus with fixed seeds. The Go port must reproduce it exactly.
+// over a synthetic corpus with fixed seeds. The Go port must reproduce it exactly, with the
+// pause between bubbles of the original (800 to 2500 ms; whats-bridge now pauses longer).
 
 type goldenSeededPlan struct {
 	Seed  int64            `json:"seed"`
@@ -58,16 +59,20 @@ func loadGolden(t *testing.T) goldenFile {
 	return g
 }
 
+func originalPlan(bubbles []string, seed int64) domain.DelayPlan {
+	return planDelayWith(bubbles, mulberry32(uint32(seed)), 800, 2500)
+}
+
 func checkPlans(t *testing.T, label string, bubbles []string, plans, compressed []goldenSeededPlan) {
 	t.Helper()
 	for _, p := range plans {
-		got := PlanDelaySeeded(bubbles, p.Seed)
+		got := originalPlan(bubbles, p.Seed)
 		if !reflect.DeepEqual(got, p.Plan) {
 			t.Errorf("%s: planDelay seed %d\n got %+v\nwant %+v", label, p.Seed, got, p.Plan)
 		}
 	}
 	for _, c := range compressed {
-		got := CompressPlan(PlanDelaySeeded(bubbles, c.Seed), c.MaxMs)
+		got := CompressPlan(originalPlan(bubbles, c.Seed), c.MaxMs)
 		if !reflect.DeepEqual(got, c.Plan) {
 			t.Errorf("%s: compressPlan seed %d max %d\n got %+v\nwant %+v", label, c.Seed, c.MaxMs, got, c.Plan)
 		}

@@ -20,8 +20,8 @@ const (
 	typeJitterSigma   = 0.25
 	typeMinMs         = 200
 	typeMaxMs         = 20_000
-	pauseMinMs        = 800
-	pauseMaxMs        = 2500
+	pauseMinMs        = 3000
+	pauseMaxMs        = 5500
 	presenceRefreshMs = int64(8000)
 
 	// NetworkPerBubbleMs is the measured round trip of one message send (about 2.6s per
@@ -78,16 +78,16 @@ func jsRound(x float64) int64 {
 // PlanDelay builds the human-like timing for the bubbles with cryptographically strong
 // randomness.
 func PlanDelay(bubbles []string) domain.DelayPlan {
-	return planDelayWith(bubbles, cryptoRng)
+	return planDelayWith(bubbles, cryptoRng, pauseMinMs, pauseMaxMs)
 }
 
 // PlanDelaySeeded builds a deterministic plan from seed. The seed is reduced modulo 2^32
 // like JavaScript's seed >>> 0, so the same seed gives the same plan as the original implementation.
 func PlanDelaySeeded(bubbles []string, seed int64) domain.DelayPlan {
-	return planDelayWith(bubbles, mulberry32(uint32(seed)))
+	return planDelayWith(bubbles, mulberry32(uint32(seed)), pauseMinMs, pauseMaxMs)
 }
 
-func planDelayWith(bubbles []string, rng func() float64) domain.DelayPlan {
+func planDelayWith(bubbles []string, rng func() float64, pauseMin, pauseMax float64) domain.DelayPlan {
 	readMs := jsRound(readMinMs + rng()*(readMaxMs-readMinMs))
 	planned := readMs
 	out := make([]domain.DelayBubble, 0, len(bubbles))
@@ -98,7 +98,7 @@ func planDelayWith(bubbles []string, rng func() float64) domain.DelayPlan {
 		typeMs := min(int64(typeMaxMs), max(int64(typeMinMs), jsRound(baseTypeMs*jitter)))
 		var pauseAfterMs int64
 		if i != len(bubbles)-1 {
-			pauseAfterMs = jsRound(pauseMinMs + rng()*(pauseMaxMs-pauseMinMs))
+			pauseAfterMs = jsRound(pauseMin + rng()*(pauseMax-pauseMin))
 		}
 		out = append(out, domain.DelayBubble{Text: text, TypeMs: typeMs, PauseAfterMs: pauseAfterMs})
 		planned += typeMs + pauseAfterMs

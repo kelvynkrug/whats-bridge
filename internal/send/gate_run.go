@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
@@ -53,7 +54,11 @@ func opContext(sendCtx context.Context) (context.Context, context.CancelFunc) {
 func (g *Gate) runSend(ctx context.Context, sendID, jid string, payload draftPayload, agent, traceID string) {
 	defer g.wg.Done()
 	prog := &sendProgress{g: g, sendID: sendID, ids: []string{}}
-	err := g.executeSend(ctx, prog, jid, payload)
+	var err error
+	if g.waitTurn(ctx, jid) {
+		err = g.executeSend(ctx, prog, jid, payload)
+		g.endTurn(jid, len(prog.ids) > 0)
+	}
 
 	finishedAt := g.nowMs()
 	switch {
@@ -103,6 +108,48 @@ func (g *Gate) runSend(ctx context.Context, sendID, jid string, payload draftPay
 	offCtx, cancel := opContext(ctx)
 	defer cancel()
 	g.conn.MarkOffline(offCtx)
+}
+
+// waitTurn waits until no other send is running and, when the last send went to someone
+// else, for a random gap between WA_SEND_GAP_MIN_SECONDS and WA_SEND_GAP_MAX_SECONDS after
+// it ended. The send stays queued meanwhile. False means ctx ended first, without the turn.
+func (g *Gate) waitTurn(ctx context.Context, jid string) bool {
+	select {
+	case g.turn <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	if g.lastChat == "" || g.lastChat == jid {
+		return true
+	}
+	wait := g.lastEnd.Add(g.sendGap()).Sub(g.now())
+	if wait <= 0 {
+		return true
+	}
+	g.log.InfoContext(ctx, "waiting before sending to another recipient", "wait", wait.Round(time.Second).String())
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		<-g.turn
+		return false
+	}
+}
+
+// endTurn releases the turn. A send that delivered something becomes the last one.
+func (g *Gate) endTurn(jid string, sent bool) {
+	if sent {
+		g.lastChat = jid
+		g.lastEnd = g.now()
+	}
+	<-g.turn
+}
+
+func (g *Gate) sendGap() time.Duration {
+	lo, hi := g.cfg.SendGapMin, g.cfg.SendGapMax
+	return lo + time.Duration(float64(hi-lo)*cryptoRng())
 }
 
 // executeSend sends the media and the bubbles. A cancelled ctx stops before the next
