@@ -184,6 +184,7 @@ Each group is covered in detail in [`docs/installation.md`](docs/installation.md
 | `wa_cancel` | Aborts a send in progress or discards a pending draft. |
 | `wa_mark_read` | Marks a chat as read. |
 | `wa_react` | Reacts to a message with an emoji. |
+| `wa_set_profile` | Changes your profile name, about text or photo, two steps. |
 | `wa_usage` | Returns usage metrics: calls, sends and errors. |
 
 ## Supported platforms

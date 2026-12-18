@@ -379,3 +379,27 @@ func TestSessionStoreOpensWithModernc(t *testing.T) {
 		t.Errorf("journal mode %q %v", mode, err)
 	}
 }
+
+func TestProfileReadsAndChangesTheOwnAccount(t *testing.T) {
+	cl := newFakeClient("me")
+	cl.about, cl.pictureID = "Recado", "123"
+	c, _ := pairHarness(t, cl)
+	ctx := context.Background()
+	p, err := c.Profile(ctx)
+	if err != nil || str(p.Name) != "Eu" || str(p.About) != "Recado" || !p.HasPhoto {
+		t.Fatalf("profile %+v err %v", p, err)
+	}
+	if err := c.SetProfileName(ctx, "Ocho"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetProfileAbout(ctx, "Oi"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetProfilePhoto(ctx, []byte{1, 2, 3}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"me:userinfo", "me:name:Ocho", "me:about:Oi", "me:photo::3"}
+	if got := cl.Calls(); !slices.Equal(got, want) {
+		t.Errorf("calls %v, want %v (an empty target sets the account's own photo)", got, want)
+	}
+}

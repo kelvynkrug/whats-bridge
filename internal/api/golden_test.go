@@ -395,6 +395,16 @@ func (f goldenGate) ConfirmByID(context.Context, string, bool, []string, string)
 	return "", 0, errors.New("unexpected ConfirmByID in a golden case")
 }
 
+func (f goldenGate) DraftProfile(context.Context, domain.ProfileChangeInput, string) (domain.ProfileDraft, error) {
+	f.r.t.Error("the golden calls never draft a profile change")
+	return domain.ProfileDraft{}, nil
+}
+
+func (f goldenGate) ConfirmProfile(context.Context, string, string) (domain.ProfileChangeDone, error) {
+	f.r.t.Error("the golden calls never confirm a profile change")
+	return domain.ProfileChangeDone{}, nil
+}
+
 func (f goldenGate) Cancel(ctx context.Context, sendID string) (bool, string, error) {
 	f.r.trace(ctx)
 	c := f.r.take("gate", "cancel", sendID, callCtx(AgentFrom(ctx)))

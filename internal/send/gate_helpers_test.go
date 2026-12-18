@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -35,6 +36,8 @@ type fakeConn struct {
 	quotes       map[string]*whatsapp.QuoteRef
 	lids         map[string]string
 	sendErr      error
+	profileErr   error
+	profileFail  string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
 }
@@ -142,6 +145,38 @@ func (f *fakeConn) ReachoutBlocked() (bool, *int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.reachout, nil
+}
+
+func (f *fakeConn) Profile(context.Context) (domain.ProfileSnapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.profileErr != nil {
+		return domain.ProfileSnapshot{}, f.profileErr
+	}
+	return domain.ProfileSnapshot{Name: domain.Ptr("Atual"), About: domain.Ptr("Recado atual"), HasPhoto: true}, nil
+}
+
+func (f *fakeConn) SetProfileName(_ context.Context, name string) error {
+	return f.profileCall("name " + name)
+}
+
+func (f *fakeConn) SetProfileAbout(_ context.Context, about string) error {
+	return f.profileCall("about " + about)
+}
+
+func (f *fakeConn) SetProfilePhoto(_ context.Context, jpeg []byte) error {
+	return f.profileCall(fmt.Sprintf("photo %d", len(jpeg)))
+}
+
+func (f *fakeConn) profileCall(call string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	field, _, _ := strings.Cut(call, " ")
+	if f.profileFail == field {
+		return fmt.Errorf("refused")
+	}
+	f.calls = append(f.calls, "profile "+call)
+	return nil
 }
 
 func (f *fakeConn) set(fn func(f *fakeConn)) {

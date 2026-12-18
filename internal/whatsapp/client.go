@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
+	waBinary "go.mau.fi/whatsmeow/binary"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/store"
@@ -42,6 +44,12 @@ type waClient interface {
 	ResetConnection()
 	Logout(ctx context.Context) error
 	GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error)
+	GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error)
+	// SetAbout changes the account's about text.
+	SetAbout(ctx context.Context, text string) error
+	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)
+	// SetPushName changes the account's own name and keeps it in the device store.
+	SetPushName(ctx context.Context, name string) error
 	PairPhone(ctx context.Context, phone string, showPushNotification bool, clientType whatsmeow.PairClientType, clientDisplayName string) (string, error)
 	AddEventHandlerWithSuccessStatus(handler whatsmeow.EventHandlerWithSuccessStatus) uint32
 	SendMessage(ctx context.Context, to types.JID, message *waE2E.Message, extra ...whatsmeow.SendRequestExtra) (whatsmeow.SendResponse, error)
@@ -77,6 +85,33 @@ type realClient struct {
 }
 
 func (r *realClient) HasSession() bool { return r.Store.ID != nil }
+
+// SetAbout tries the MEX mutation whatsmeow uses and falls back to the older status query,
+// which WhatsApp still answers when the mutation is refused.
+func (r *realClient) SetAbout(ctx context.Context, text string) error {
+	mexErr := r.SetStatusMessage(ctx, types.SetStatusInput{Text: &text})
+	if mexErr == nil {
+		return nil
+	}
+	_, err := r.DangerousInternals().SendIQ(ctx, whatsmeow.DangerousInfoQuery{
+		Namespace: "status",
+		Type:      "set",
+		To:        types.ServerJID,
+		Content:   []waBinary.Node{{Tag: "status", Content: []byte(text)}},
+	})
+	if err != nil {
+		return fmt.Errorf("set about: %w (status query: %v)", mexErr, err)
+	}
+	return nil
+}
+
+func (r *realClient) SetPushName(ctx context.Context, name string) error {
+	if err := r.SendAppState(ctx, appstate.BuildSettingPushName(name)); err != nil {
+		return err
+	}
+	r.Store.PushName = name
+	return r.Store.Save(ctx)
+}
 
 func (r *realClient) OwnJID() types.JID {
 	if r.Store.ID == nil {

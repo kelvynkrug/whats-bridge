@@ -376,6 +376,7 @@ const (
 	AuditSessionPaired     AuditAction = "session.paired"
 	AuditSessionLost       AuditAction = "session.lost"
 	AuditAliasSet          AuditAction = "alias.set"
+	AuditProfileChanged    AuditAction = "profile.changed"
 )
 
 // AuditEvent is an append-only audit record. Every send leaves one.
@@ -510,4 +511,34 @@ func NonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// ProfileSnapshot is the account's own profile as WhatsApp shows it to contacts.
+type ProfileSnapshot struct {
+	Name     *string `json:"name"`
+	About    *string `json:"about"`
+	HasPhoto bool    `json:"hasPhoto"`
+}
+
+// ProfileChangeInput creates a profile draft: at least one field. PhotoPath is an
+// absolute path to a JPEG.
+type ProfileChangeInput struct {
+	Name      *string `json:"name,omitempty"`
+	About     *string `json:"about,omitempty"`
+	PhotoPath *string `json:"photoPath,omitempty"`
+}
+
+// ProfileDraft is the preview of a profile change. Current is null when WhatsApp could not
+// be asked.
+type ProfileDraft struct {
+	ConfirmToken string             `json:"confirmToken"`
+	ExpiresAt    int64              `json:"expiresAt"`
+	Current      *ProfileSnapshot   `json:"current"`
+	Change       ProfileChangeInput `json:"change"`
+	Warnings     []string           `json:"warnings"`
+}
+
+// ProfileChangeDone is the result of a confirmed profile draft.
+type ProfileChangeDone struct {
+	Changed []string `json:"changed"`
 }

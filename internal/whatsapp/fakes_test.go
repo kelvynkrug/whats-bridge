@@ -448,6 +448,8 @@ type fakeClient struct {
 	connectErr  error
 	presenceErr error
 	qr          chan whatsmeow.QRChannelItem
+	about       string
+	pictureID   string
 	pairCode    string
 	pairErr     error
 	pairedPhone string
@@ -511,6 +513,35 @@ func (f *fakeClient) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelIt
 		return nil, errors.New("no qr channel in this fake")
 	}
 	return f.qr, nil
+}
+
+func (f *fakeClient) GetUserInfo(_ context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error) {
+	f.record(f.name + ":userinfo")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[types.JID]types.UserInfo{}
+	for _, j := range jids {
+		out[j] = types.UserInfo{Status: f.about, PictureID: f.pictureID}
+	}
+	return out, nil
+}
+
+func (f *fakeClient) SetAbout(_ context.Context, text string) error {
+	f.record(f.name + ":about:" + text)
+	return nil
+}
+
+func (f *fakeClient) SetGroupPhoto(_ context.Context, jid types.JID, avatar []byte) (string, error) {
+	f.record(fmt.Sprintf("%s:photo:%s:%d", f.name, jid, len(avatar)))
+	return "pic", nil
+}
+
+func (f *fakeClient) SetPushName(_ context.Context, name string) error {
+	f.record(f.name + ":name:" + name)
+	f.mu.Lock()
+	f.pushName = name
+	f.mu.Unlock()
+	return nil
 }
 
 func (f *fakeClient) PairPhone(_ context.Context, phone string, _ bool, _ whatsmeow.PairClientType, display string) (string, error) {

@@ -232,6 +232,7 @@
       'audit.session.paired': 'sessão pareada',
       'audit.session.lost': 'sessão perdida',
       'audit.alias.set': 'apelido definido',
+      'audit.profile.changed': 'perfil alterado',
       'audit.outcome': '{label} · {outcome}',
 
       'status.ok': 'ok',
@@ -588,6 +589,7 @@
       'audit.session.paired': 'session paired',
       'audit.session.lost': 'session lost',
       'audit.alias.set': 'alias set',
+      'audit.profile.changed': 'profile changed',
       'audit.outcome': '{label} · {outcome}',
 
       'status.ok': 'ok',

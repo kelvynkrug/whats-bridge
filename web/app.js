@@ -1649,7 +1649,8 @@
     'media.materialized': ['i-media', 'info'],
     'session.paired': ['i-link', 'ok'],
     'session.lost': ['i-unlink', 'err'],
-    'alias.set': ['i-tag', '']
+    'alias.set': ['i-tag', ''],
+    'profile.changed': ['i-tag', 'info']
   };
 
   function renderAudit(events) {

@@ -85,7 +85,7 @@ internal/
   events/               SSE hub
   status/               composition of GET /status and GET /instances
   api/                  routes, auth, error envelope, per-call metrics
-  mcp/                  stdio server, the 16 tools, redaction
+  mcp/                  stdio server, the 17 tools, redaction
   importer/             Baileys-based bridge wa.db to whats-bridge wa.db
   cli/                  setup, start, stop, restart, status, logs, token, open, pair,
                         doctor, service, import
@@ -962,6 +962,7 @@ original contract, with schemas declared by hand.
 | `wa_cancel` | POST `/send/cancel` (with `send_id`) or `/send/discard` (with `confirm_token`) |
 | `wa_mark_read` | POST `/chats/:jid/read` |
 | `wa_react` | POST `/messages/:id/react` |
+| `wa_set_profile` | POST `/profile/draft` or `/profile/confirm` ([ADR 0012](adr/0012-change-the-profile-behind-the-gate.md)) |
 | `wa_usage` | GET `/metrics/summary` |
 
 ### The two-mode pattern
@@ -1030,7 +1031,7 @@ The Baileys `auth/` directory is never read: the new daemon pairs as a new devic
   edit, delete, alias change and pairing leaves an `audit` row. Actions:
   `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`, `send.cancelled`,
   `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
-  `media.materialized`, `session.paired`, `session.lost`, `alias.set`.
+  `media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`.
 
 ## Security rule for the whole project
 

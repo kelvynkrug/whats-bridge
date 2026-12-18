@@ -236,6 +236,13 @@ func (g *Gate) consumeChange(ctx context.Context, token string, action domain.Dr
 // second draft for the same chat (DRAFT_ALREADY_PENDING), the right guard against mass
 // sending, but a deadlock in a normal review.
 func (g *Gate) Discard(ctx context.Context, token, agent string) (bool, error) {
+	if g.discardProfile(token) {
+		g.record(domain.AuditEvent{
+			TS: g.nowMs(), TraceID: traceOf(ctx), Agent: agent, Action: domain.AuditSendCancelled,
+			Outcome: domain.CallOK, Detail: map[string]any{"stage": "draft", "action": "profile", "discarded": true},
+		})
+		return true, nil
+	}
 	d, err := g.store.GetDraft(token)
 	if err != nil {
 		return false, err

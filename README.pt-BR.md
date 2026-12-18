@@ -186,6 +186,7 @@ Os detalhes de cada grupo estão em [`docs/installation.md`](docs/installation.m
 | `wa_cancel` | Interrompe um envio em andamento ou descarta um rascunho pendente. |
 | `wa_mark_read` | Marca uma conversa como lida. |
 | `wa_react` | Reage a uma mensagem com um emoji. |
+| `wa_set_profile` | Altera o nome, o recado ou a foto do seu perfil, em dois passos. |
 | `wa_usage` | Devolve métricas de uso: chamadas, envios e erros. |
 
 ## Plataformas suportadas

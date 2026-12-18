@@ -39,7 +39,7 @@ The confirmation gate is the second line of defense: even if an injected instruc
 convinced you to try a send, it cannot produce the human approval that the confirm step
 requires.
 
-## The 16 tools
+## The 17 tools
 
 | Tool | Purpose | Input | Do not use it to |
 |---|---|---|---|
@@ -58,6 +58,7 @@ requires.
 | `wa_cancel` | abort a send in progress or discard a draft | `send_id` or `confirm_token` | undo a send that already finished |
 | `wa_mark_read` | mark a chat as read | `jid` | peek quietly (read receipts are visible to the sender) |
 | `wa_react` | react to a message with an emoji | `message_id`, `emoji` | react when you were not asked to; a blocked chat answers `BLOCKED` |
+| `wa_set_profile` | change this account's name, about text or photo, in two modes | draft: `name?`, `about?`, `photo_path?` (a JPEG); confirm: `confirm_token` | change the profile without the human approving the preview |
 | `wa_usage` | usage metrics (calls, sends, errors) | `window_ms?` | make decisions; it is for diagnostics |
 
 Search terms in `wa_search` must all appear; `term*` matches a prefix. Hits come most
@@ -67,8 +68,8 @@ match between « ». Search only sees audio and video that were already transcri
 
 ## Sending is always two steps
 
-`wa_send_text`, `wa_send_media`, `wa_edit_message` and `wa_delete_message` each work in two
-modes.
+`wa_send_text`, `wa_send_media`, `wa_edit_message`, `wa_delete_message` and
+`wa_set_profile` each work in two modes.
 
 1. **Draft.** Call the tool without `confirm_token`:
 

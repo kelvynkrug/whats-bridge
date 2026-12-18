@@ -100,6 +100,7 @@ func (s *stubStore) SearchMessages(store.SearchMessagesOptions) ([]domain.Search
 func (s *stubStore) GetMessage(string) (*domain.StoredMessage, error) { return s.msg, s.err }
 
 type stubGate struct {
+	profileIn     *domain.ProfileChangeInput
 	draftErr      error
 	confirmErr    error
 	blocked       map[string]bool
@@ -135,6 +136,16 @@ func (g *stubGate) ConfirmByID(_ context.Context, id string, urgent bool, ack []
 	return "s", 1, g.confirmErr
 }
 func (g *stubGate) Cancel(context.Context, string) (bool, string, error) { return true, "queued", nil }
+func (g *stubGate) DraftProfile(_ context.Context, in domain.ProfileChangeInput, _ string) (domain.ProfileDraft, error) {
+	g.profileIn = &in
+	return domain.ProfileDraft{ConfirmToken: "ptok", ExpiresAt: 1, Change: in, Warnings: []string{}}, nil
+}
+func (g *stubGate) ConfirmProfile(_ context.Context, token, _ string) (domain.ProfileChangeDone, error) {
+	if token != "ptok" {
+		return domain.ProfileChangeDone{}, apperr.NotFound("DRAFT_NOT_FOUND", "no")
+	}
+	return domain.ProfileChangeDone{Changed: []string{"about"}}, nil
+}
 func (g *stubGate) Snapshot(context.Context) (domain.GateSnapshot, error) {
 	return domain.GateSnapshot{Drafts: []domain.PendingDraftView{{ID: "x"}}}, nil
 }
@@ -709,6 +720,30 @@ func (p *pairCodeWA) PairCode(_ context.Context, phone string) (string, error) {
 		return "", p.err
 	}
 	return "ABCD-EFGH", nil
+}
+
+func TestProfileRoutes(t *testing.T) {
+	g := &stubGate{}
+	s := newTestServer(t, func(d *Deps) { d.Gate = g })
+	rec := call(t, s, "POST", "/profile/draft", `{"about":"Novo recado","name":null}`)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"confirmToken":"ptok"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if g.profileIn == nil || g.profileIn.Name != nil || g.profileIn.About == nil || *g.profileIn.About != "Novo recado" {
+		t.Errorf("input %+v", g.profileIn)
+	}
+	rec = call(t, s, "POST", "/profile/draft", `{"about":42}`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "VALIDATION") {
+		t.Errorf("wrong type: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = call(t, s, "POST", "/profile/confirm", `{"confirmToken":"ptok"}`)
+	if rec.Code != 200 || rec.Body.String() != `{"changed":["about"]}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	rec = call(t, s, "POST", "/profile/confirm", `{}`)
+	if rec.Code != 400 {
+		t.Errorf("missing token: %d", rec.Code)
+	}
 }
 
 func TestSessionPairCode(t *testing.T) {

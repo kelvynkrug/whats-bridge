@@ -114,6 +114,12 @@ type Connection interface {
 	// ReachoutBlocked reports whether WhatsApp restricts the account from starting
 	// conversations, and until when (epoch ms, nil when open ended).
 	ReachoutBlocked() (bool, *int64)
+	// Profile reads the account's own name, about text and photo presence.
+	Profile(ctx context.Context) (domain.ProfileSnapshot, error)
+	// SetProfileName, SetProfileAbout and SetProfilePhoto change the account's profile.
+	SetProfileName(ctx context.Context, name string) error
+	SetProfileAbout(ctx context.Context, about string) error
+	SetProfilePhoto(ctx context.Context, jpeg []byte) error
 }
 
 // MediaBuilder builds outgoing media messages. *outbound.Builder implements it.
@@ -213,6 +219,9 @@ type Gate struct {
 	turn     chan struct{}
 	lastChat string
 	lastEnd  time.Time
+
+	// profileDrafts are the pending profile changes, by confirm token. Protected by mu.
+	profileDrafts map[string]*profileDraft
 
 	// quotaMu protects quotaState, the result of the last quota query.
 	quotaMu    sync.Mutex

@@ -109,6 +109,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `CONFIRMATION_REQUIRED` | 428 | `/send/confirm`, `/gate/drafts/:id/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
 | `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs` |
 | `TOO_MANY_STREAMS` | 429 | `/events` | 20 event streams are already open |
+| `PROFILE_CHANGE_FAILED` | 502 | `/profile/confirm` | WhatsApp refused one field. `detail.failed` names it; `detail.changed` lists the fields already applied |
 | `INTERNAL` | 500 | any route | unexpected failure, including WhatsApp not connected. Details are in the log under the `X-Trace-Id` |
 | `GROUP_NOT_SYNCED` | 503 | `/send/draft` | the member list of the group could not be fetched yet; try again shortly |
 | `SHUTTING_DOWN` | 503 | `/send/confirm`, `/send/edit/confirm`, `/send/delete/confirm`, `/gate/drafts/:id/confirm` | the daemon is stopping and takes no new sends; confirm again after it is back (the token stays valid until it expires) |
@@ -151,6 +152,8 @@ problem is in `MediaArtifact.error`:
 | POST | `/send/confirm` | `{ confirmToken, urgent?, acknowledge? }` | `{ sendId, etaMs }` |
 | POST | `/send/cancel` | `{ sendId }` | `{ cancelled, stage }` |
 | POST | `/send/discard` | `{ confirmToken }` | `{ discarded }` |
+| POST | `/profile/draft` | `{ name?, about?, photoPath? }` | `ProfileDraft` |
+| POST | `/profile/confirm` | `{ confirmToken }` | `{ changed }` |
 | POST | `/send/edit/draft` | `{ messageId, text }` | `SendDraft` with `action: "edit"` |
 | POST | `/send/edit/confirm` | `{ confirmToken }` | `{ action: "edit", messageId, chatJid }` |
 | POST | `/send/delete/draft` | `{ messageId }` | `SendDraft` with `action: "delete"` |
@@ -527,7 +530,8 @@ sent.
 
 ### POST /send/discard
 
-Discards a draft that was not confirmed, freeing the chat for a new draft.
+Discards a draft that was not confirmed, freeing the chat for a new draft. It also discards
+a profile draft.
 
 ```json
 { "confirmToken": "q0V1mH3x8b9..." }
@@ -536,6 +540,42 @@ Discards a draft that was not confirmed, freeing the chat for a new draft.
 ```json
 { "discarded": true }
 ```
+
+### POST /profile/draft and /profile/confirm
+
+Changes the profile of this account, the one every contact sees, in the same two steps as
+a send. The draft changes nothing; give at least one field:
+
+- `name`: up to 25 characters.
+- `about`: up to 139 characters.
+- `photoPath`: absolute path of a JPEG of at most 5 MB, with the same path checks as a
+  media send (`MEDIA_PATH_FORBIDDEN`, `MEDIA_NOT_FOUND`). Square, ideally 640x640.
+
+```json
+{ "about": "Americano, liga, ranking e torneio de padel", "photoPath": "/Users/me/perfil.jpg" }
+```
+
+```json
+{
+  "confirmToken": "q0V1mH3x8b9...",
+  "expiresAt": 1765400300000,
+  "current": { "name": "Ocho", "about": null, "hasPhoto": false },
+  "change": { "about": "Americano, liga, ranking e torneio de padel", "photoPath": "/Users/me/perfil.jpg" },
+  "warnings": []
+}
+```
+
+`current` is `null` when WhatsApp could not be asked, with the warning
+`CURRENT_PROFILE_UNKNOWN`. A photo that is not square gets `PHOTO_NOT_SQUARE`. Profile
+drafts live in memory: a restart drops them. The confirm takes `{ confirmToken }` and
+applies the fields in order (name, about, photo):
+
+```json
+{ "changed": ["about", "photo"] }
+```
+
+The business details of a WhatsApp Business account (description, address, hours) are not
+available here.
 
 ### POST /send/edit/draft and /send/edit/confirm
 
@@ -815,7 +855,7 @@ With `errors=true`, only calls with status `error` from the last `window` millis
 
 `action` is one of `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`,
 `send.cancelled`, `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
-`media.materialized`, `session.paired`, `session.lost`, `alias.set`. `outcome` is `ok`,
+`media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`. `outcome` is `ok`,
 `error` or `denied`.
 
 ### GET /status

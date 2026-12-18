@@ -56,6 +56,8 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("POST", "/send/delete/draft", s.deleteDraft)
 	handle("POST", "/send/delete/confirm", s.changeConfirm(domain.ActionDelete))
 	handle("POST", "/send/discard", s.discard)
+	handle("POST", "/profile/draft", s.profileDraft)
+	handle("POST", "/profile/confirm", s.profileConfirm)
 	handle("GET", "/gate", s.gate)
 	handle("POST", "/gate/drafts/:id/discard", s.discardByID)
 	handle("POST", "/gate/drafts/:id/confirm", s.confirmByID)
@@ -501,6 +503,36 @@ func (s *Server) changeConfirm(action domain.DraftAction) handlerFunc {
 		}
 		return s.deps.Gate.ConfirmChange(r.Context(), token, action, s.agent(r))
 	}
+}
+
+func (s *Server) profileDraft(_ http.ResponseWriter, r *http.Request) (any, error) {
+	obj, err := bodyRecord(r)
+	if err != nil {
+		return nil, err
+	}
+	var in domain.ProfileChangeInput
+	if in.Name, err = optionalString(obj, "name"); err != nil {
+		return nil, err
+	}
+	if in.About, err = optionalString(obj, "about"); err != nil {
+		return nil, err
+	}
+	if in.PhotoPath, err = optionalString(obj, "photoPath"); err != nil {
+		return nil, err
+	}
+	return s.deps.Gate.DraftProfile(r.Context(), in, s.agent(r))
+}
+
+func (s *Server) profileConfirm(_ http.ResponseWriter, r *http.Request) (any, error) {
+	obj, err := bodyRecord(r)
+	if err != nil {
+		return nil, err
+	}
+	token, err := requireString(obj, "confirmToken")
+	if err != nil {
+		return nil, err
+	}
+	return s.deps.Gate.ConfirmProfile(r.Context(), token, s.agent(r))
 }
 
 func (s *Server) discard(_ http.ResponseWriter, r *http.Request) (any, error) {

@@ -18,6 +18,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0009](0009-run-side-by-side-with-the-earlier-bridge.md) | Run side by side with the earlier bridge | Accepted |
 | [0010](0010-import-baileys-based-databases.md) | Import Baileys-based databases | Accepted |
 | [0011](0011-let-the-dashboard-confirm-sends.md) | Let the dashboard confirm sends | Accepted |
+| [0012](0012-change-the-profile-behind-the-gate.md) | Change the profile behind the gate | Accepted |
 
 ## Adding a record
 

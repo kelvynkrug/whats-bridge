@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /gate/drafts/:id/confirm`: the dashboard can approve a pending send draft.
 - Pairing by phone number: `whats-bridge pair -phone <number>` prints a code to type on
   the phone instead of scanning the QR, backed by `POST /session/pair-code`.
+- `wa_set_profile`: change the account's name, about text or photo through the two step
+  gate, backed by `POST /profile/draft` and `POST /profile/confirm` (ADR 0012).
 
 ### Changed
 

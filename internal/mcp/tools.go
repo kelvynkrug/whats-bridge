@@ -112,6 +112,13 @@ type editMessageInput struct {
 	ConfirmToken *string `json:"confirm_token"`
 }
 
+type setProfileInput struct {
+	Name         *string `json:"name"`
+	About        *string `json:"about"`
+	PhotoPath    *string `json:"photo_path"`
+	ConfirmToken *string `json:"confirm_token"`
+}
+
 type deleteMessageInput struct {
 	MessageID    *string `json:"message_id"`
 	ConfirmToken *string `json:"confirm_token"`
@@ -268,7 +275,7 @@ func confirmBody(token string, urgent *bool, acknowledge *[]string) jsonObject {
 	return bodyWith(body, "acknowledge", acknowledge)
 }
 
-// registerTools adds the 16 wa_* tools to s, all backed by c.
+// registerTools adds the 17 wa_* tools to s, all backed by c.
 func registerTools(s *sdk.Server, c *daemonClient) {
 	addTool(s, "wa_session_status",
 		"Returns the current state of the daemon's WhatsApp session (connecting, open, "+
@@ -589,6 +596,37 @@ func registerTools(s *sdk.Server, c *daemonClient) {
 			}
 			return c.do(ctx, request{Method: "POST", Path: "/messages/" + seg + "/react",
 				Body: jsonObject{{Key: "emoji", Value: in.Emoji}}})
+		})
+
+	addTool(s, "wa_set_profile",
+		"Changes the profile of THIS account (the number's owner) that every contact sees: name, "+
+			"about text and photo, in TWO STEPS, like `wa_send_text`. Step 1: call with at least one of "+
+			"`name`, `about` and `photo_path`. This changes NOTHING: it returns a draft with `current` "+
+			"(the profile as it is now, null when unknown), `change` (what will be applied), "+
+			"`warnings` and a `confirm_token`. SHOW the human the current and the new values and wait "+
+			"for explicit approval. Step 2: only after approval, call again with only `confirm_token`, "+
+			"and only then it changes. Never jump from step 1 to step 2 without the human having seen "+
+			"the draft. Business details (description, address, hours) are not available here: they "+
+			"are changed in the WhatsApp Business app.",
+		objectSchema(map[string]any{
+			"name":          nonEmptyString("New profile name, up to 25 characters. Optional in step 1."),
+			"about":         nonEmptyString("New about text, up to 139 characters. Optional in step 1."),
+			"photo_path":    nonEmptyString("Absolute path of a JPEG for the profile photo, ideally square (640x640). Optional in step 1."),
+			"confirm_token": nonEmptyString("Draft token. Present => step 2 (actually changes the profile)."),
+		}),
+		func(ctx context.Context, in setProfileInput) (any, error) {
+			if nonEmpty(in.ConfirmToken) {
+				return c.do(ctx, request{Method: "POST", Path: "/profile/confirm",
+					Body: jsonObject{{Key: "confirmToken", Value: *in.ConfirmToken}}})
+			}
+			if !nonEmpty(in.Name) && !nonEmpty(in.About) && !nonEmpty(in.PhotoPath) {
+				return nil, missingFields("Step 1 of wa_set_profile requires at least one of `name`, `about` or `photo_path` (without confirm_token).")
+			}
+			body := jsonObject{}
+			body = bodyWith(body, "name", in.Name)
+			body = bodyWith(body, "about", in.About)
+			body = bodyWith(body, "photoPath", in.PhotoPath)
+			return c.do(ctx, request{Method: "POST", Path: "/profile/draft", Body: body})
 		})
 
 	addTool(s, "wa_usage",

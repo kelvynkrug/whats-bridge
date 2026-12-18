@@ -142,6 +142,8 @@ var allowedRoutes = []string{
 	"POST /send/delete/draft",
 	"POST /send/delete/confirm",
 	"POST /send/discard",
+	"POST /profile/draft",
+	"POST /profile/confirm",
 	"POST /send/cancel",
 	"POST /chats/*/read",
 	"POST /messages/*/react",
@@ -214,6 +216,8 @@ func TestEveryToolCallsItsRoute(t *testing.T) {
 		{"wa_cancel", map[string]any{"confirm_token": "ct", "send_id": "S"}, "POST", "/send/discard", `{"confirmToken":"ct"}`},
 		{"wa_mark_read", map[string]any{"jid": "1@s.whatsapp.net"}, "POST", "/chats/1%40s.whatsapp.net/read", ""},
 		{"wa_react", map[string]any{"message_id": "M 1", "emoji": "👍"}, "POST", "/messages/M%201/react", `{"emoji":"👍"}`},
+		{"wa_set_profile", map[string]any{"about": "Oi", "photo_path": "/tmp/f.jpg"}, "POST", "/profile/draft", `{"about":"Oi","photoPath":"/tmp/f.jpg"}`},
+		{"wa_set_profile", map[string]any{"confirm_token": "ct", "name": "x"}, "POST", "/profile/confirm", `{"confirmToken":"ct"}`},
 		{"wa_usage", nil, "GET", "/metrics/summary", ""},
 		{"wa_usage", map[string]any{"window_ms": 3600000}, "GET", "/metrics/summary?window=3600000", ""},
 	}
@@ -291,7 +295,7 @@ func TestToolsListMatchesContract(t *testing.T) {
 		"wa_cancel", "wa_delete_message", "wa_edit_message", "wa_group_participants",
 		"wa_list_chats", "wa_mark_read", "wa_media", "wa_react", "wa_read_messages",
 		"wa_resolve_contact", "wa_search", "wa_send_media", "wa_send_text",
-		"wa_session_status", "wa_set_alias", "wa_usage",
+		"wa_session_status", "wa_set_alias", "wa_set_profile", "wa_usage",
 	}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("tools = %v", names)

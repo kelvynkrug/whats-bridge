@@ -52,6 +52,10 @@ type Gate interface {
 	// ConfirmByID confirms a send draft by its dashboard id, with the checks of Confirm.
 	ConfirmByID(ctx context.Context, id string, urgent bool, acknowledge []string, agent string) (sendID string, etaMs int64, err error)
 	Cancel(ctx context.Context, sendID string) (cancelled bool, stage string, err error)
+	// DraftProfile and ConfirmProfile change the account's own name, about text or photo
+	// behind the same two steps as a send.
+	DraftProfile(ctx context.Context, in domain.ProfileChangeInput, agent string) (domain.ProfileDraft, error)
+	ConfirmProfile(ctx context.Context, token, agent string) (domain.ProfileChangeDone, error)
 	Snapshot(ctx context.Context) (domain.GateSnapshot, error)
 	// CheckNotBlocked returns the BLOCKED error when jid is on the blocklist.
 	CheckNotBlocked(ctx context.Context, jid, agent, stage string) error
