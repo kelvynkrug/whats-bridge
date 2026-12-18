@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"strings"
 	"time"
@@ -14,13 +15,26 @@ import (
 // pairPollInterval is how often pair polls GET /session.
 var pairPollInterval = time.Second
 
+// pairPhoneTimeout is the default wait with -phone: typing a code takes longer than a scan,
+// and each pairing round lasts under three minutes.
+const pairPhoneTimeout = 10 * time.Minute
+
+// pairRoundEnds are the lastError texts of a pairing round that ran out without a scan or a
+// code. The daemon starts the next round by itself, so pair keeps waiting.
+var pairRoundEnds = map[string]bool{"timeout": true, "connection closed": true}
+
 func (a *app) cmdPair(args []string) error {
 	fs := a.newFlagSet("pair", "pair [-phone +5511999998888] [-yes] [-timeout 3m]")
 	yes := fs.Bool("yes", false, "unlink a connected device without asking")
-	timeout := fs.Duration("timeout", 3*time.Minute, "how long to wait for the scan")
+	timeout := fs.Duration("timeout", 3*time.Minute, "how long to wait for the scan (10m with -phone)")
 	phoneNumber := fs.String("phone", "", "link by typing a code on the phone instead of scanning a QR: the account number with country code")
 	if err := fs.parse(args, false); err != nil {
 		return err
+	}
+	timeoutSet := false
+	fs.Visit(func(f *flag.Flag) { timeoutSet = timeoutSet || f.Name == "timeout" })
+	if *phoneNumber != "" && !timeoutSet {
+		*timeout = pairPhoneTimeout
 	}
 	inst, err := resolveInstance()
 	if err != nil {
@@ -65,8 +79,9 @@ func (a *app) cmdPair(args []string) error {
 }
 
 // waitPairing polls GET /session until the device is linked, printing each new QR code,
-// or with a phone number the pairing code of each pairing round. acceptOpen tells whether
-// an "open" state before any QR already counts as paired.
+// or with a phone number the pairing code of each pairing round. A round that runs out
+// is not the end: the next one brings a new QR or code. acceptOpen tells whether an
+// "open" state before any QR already counts as paired.
 func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool, timeout time.Duration, phoneNumber string) error {
 	deadline := time.Now().Add(timeout)
 	lastQR, lastCode := "", ""
@@ -99,7 +114,7 @@ func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool,
 				return nil
 			}
 		case domain.SessionClose:
-			if acceptOpen && s.LastError != nil {
+			if acceptOpen && s.LastError != nil && !pairRoundEnds[*s.LastError] {
 				return fmt.Errorf("pairing stopped: %s", *s.LastError)
 			}
 		}

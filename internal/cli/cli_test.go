@@ -506,7 +506,7 @@ func TestPairWithPhoneShowsACodePerRound(t *testing.T) {
 			pairing["pairingCode"] = "ABCD-EFGH"
 			return pairing
 		case n == 4:
-			return map[string]any{"state": "close", "qrDataUrl": nil, "me": nil, "since": 1, "lastError": nil}
+			return map[string]any{"state": "close", "qrDataUrl": nil, "me": nil, "since": 1, "lastError": "timeout"}
 		case n == 6:
 			pairing["pairingCode"] = "WXYZ-1234"
 			return pairing
@@ -559,6 +559,24 @@ func TestPairWithPhoneWaitsWhenTheRoundIsGone(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Pairing code: ABCD-EFGH") || len(f.codeBody) != 2 {
 		t.Errorf("requests %d output:\n%s", len(f.codeBody), out)
+	}
+}
+
+func TestPairStopsOnAFatalError(t *testing.T) {
+	home := t.TempDir()
+	qr := qrDataURL(t, "round")
+	f := &fakeDaemon{tokenPath: filepath.Join(home, "token")}
+	f.onSession = func(n int) map[string]any {
+		if n <= 2 {
+			return map[string]any{"state": "pairing", "qrDataUrl": qr, "since": 1}
+		}
+		return map[string]any{"state": "close", "since": 1, "lastError": "err-client-outdated"}
+	}
+	f.session = map[string]any{"state": "pairing"}
+	startFakeDaemon(t, home, f)
+	a, out, errOut := testApp(t)
+	if code := a.main([]string{"pair", "-timeout", "20s"}); code == 0 || !strings.Contains(errOut.String(), "pairing stopped: err-client-outdated") {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 }
 
