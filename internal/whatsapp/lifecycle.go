@@ -235,10 +235,21 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 	case *events.Receipt:
 		// The owner read the chat on another device: the phone, WhatsApp Web, the desktop app.
 		if e.IsFromMe && (e.Type == types.ReceiptTypeRead || e.Type == types.ReceiptTypeReadSelf) {
-			c.mirrorReadState(ctx, cl, e.Chat, true)
+			c.log.Debug("read receipt from another device", "chat", e.Chat.String(), "device", e.Sender.Device, "type", string(e.Type), "messages", len(e.MessageIDs))
+			c.mirrorRead(ctx, cl, e.Chat, e.Timestamp)
 		}
 	case *events.MarkChatAsRead:
-		c.mirrorReadState(ctx, cl, e.JID, e.Action.GetRead())
+		// The chat list action carries the last message it covers; a replayed action from a
+		// full sync must not read what arrived after it.
+		if !e.Action.GetRead() {
+			c.mirrorUnread(ctx, cl, e.JID)
+			break
+		}
+		readAt := e.Timestamp
+		if last := e.Action.GetMessageRange().GetLastMessageTimestamp(); last > 0 {
+			readAt = time.Unix(last, 0)
+		}
+		c.mirrorRead(ctx, cl, e.JID, readAt)
 	case *events.AppStateSyncComplete:
 		// The whole address book just landed in the session store, without Contact events.
 		if e.Name == appstate.WAPatchCriticalUnblockLow {

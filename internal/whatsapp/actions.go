@@ -359,17 +359,21 @@ func (c *Conn) MarkRead(ctx context.Context, chatJID string) error {
 	return c.store.ClearUnread(chatJID)
 }
 
-// mirrorReadState copies to the local unread counter a chat read, or marked unread, on
-// another device of the owner.
-func (c *Conn) mirrorReadState(ctx context.Context, cl waClient, chat types.JID, read bool) {
+// mirrorRead copies to the local unread counter a chat read at readAt on another device of
+// the owner: messages that arrived after the read stay unread.
+func (c *Conn) mirrorRead(ctx context.Context, cl waClient, chat types.JID, readAt time.Time) {
 	jid := c.canonicalChat(ctx, cl, chat).String()
-	var err error
-	if read {
-		err = c.store.ClearUnread(jid)
-	} else {
-		err = c.store.MarkUnread(jid)
+	c.log.Debug("chat read on another device", "chat", jid, "readAt", readAt)
+	if err := c.store.ReadUpTo(jid, readAt.UnixMilli()); err != nil {
+		c.log.Warn("failed to mirror the read state", "chat", jid, "error", err)
 	}
-	if err != nil {
+}
+
+// mirrorUnread copies a chat marked as unread on another device of the owner.
+func (c *Conn) mirrorUnread(ctx context.Context, cl waClient, chat types.JID) {
+	jid := c.canonicalChat(ctx, cl, chat).String()
+	c.log.Debug("chat marked unread on another device", "chat", jid)
+	if err := c.store.MarkUnread(jid); err != nil {
 		c.log.Warn("failed to mirror the read state", "chat", jid, "error", err)
 	}
 }

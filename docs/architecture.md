@@ -396,10 +396,12 @@ There are three sources of messages:
 - **Live and offline queue.** Both go through `insertMessageIfNew`. whatsmeow does not mark
   which messages came from the offline queue (what the server held while the daemon was
   down), so the rule is: only a *new insert* counts as unread and becomes an `/events`
-  event. A redelivery never counts twice. The counter goes back to zero when the chat is
-  read on any device of the owner: the read receipts of the other devices (`read`, or
-  `read-self` with read receipts off) and the "mark as read" or "mark as unread" of the
-  chat list reach the daemon and are mirrored.
+  event. A redelivery never counts twice. A chat read on any device of the owner is read
+  here too: the read receipts of the other devices (`read`, or `read-self` with read
+  receipts off) and the "mark as read" or "mark as unread" of the chat list are mirrored.
+  A read covers only what arrived before it (the receipt time, or the last message of the
+  chat list action), and never raises the counter, so a late or replayed read does not
+  undo a newer one.
 - **History sync.** What the phone sends right after pairing. It is limited at the source
   by `DeviceProps.HistorySyncConfig.RecentSyncDaysLimit` (`WA_HISTORY_DAYS`). History
   inserts do not add to unread counts, do not produce events and do not enter the in-memory

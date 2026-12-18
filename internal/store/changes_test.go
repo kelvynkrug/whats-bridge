@@ -258,3 +258,29 @@ func TestChatsUnreadAndNames(t *testing.T) {
 		t.Fatalf("missing raw json: %q", got)
 	}
 }
+
+// A read on another device leaves unread only what arrived after it, never raises the
+// counter, and counts neither our own messages nor other chats.
+func TestReadUpTo(t *testing.T) {
+	s := openTest(t)
+	sender := domain.Ptr(ana)
+	for _, m := range []domain.StoredMessage{
+		textMsg("u1", ana, sender, "antes", 1000),
+		textMsg("u2", ana, sender, "depois", 3000),
+		textMsg("u3", ana, sender, "depois também", 4000),
+		textMsg("u4", ana, nil, "minha", 5000),
+		textMsg("u5", "outro@s.whatsapp.net", nil, "outra conversa", 6000),
+	} {
+		must(s.InsertMessageIfNew(m, "{}"))
+	}
+	ok(t, s.UpsertChat(domain.ChatSummary{JID: ana, UnreadCount: 3}))
+	ok(t, s.ReadUpTo(ana, 2000))
+	if got := must(s.ListChats(10, true)); len(got) != 1 || got[0].UnreadCount != 2 {
+		t.Fatalf("after a read at 2000: %+v", got)
+	}
+	ok(t, s.ReadUpTo(ana, 4000))
+	ok(t, s.ReadUpTo(ana, 0))
+	if got := must(s.ListChats(10, true)); len(got) != 0 {
+		t.Fatalf("a late read raised the counter: %+v", got)
+	}
+}

@@ -512,6 +512,16 @@ func (s *Store) ClearUnread(chatJID string) error {
 	return err
 }
 
+// ReadUpTo is a read made at readAt (ms) on another device: only messages from others after
+// that moment stay unread. A read never raises the counter, so a late or replayed read
+// does not undo a newer one.
+func (s *Store) ReadUpTo(chatJID string, readAt int64) error {
+	_, err := s.w.Exec(`UPDATE chats SET unread_count = MIN(unread_count,
+           (SELECT count(*) FROM messages WHERE chat_jid = ? AND from_me = 0 AND ts > ?))
+         WHERE jid = ?`, chatJID, readAt, chatJID)
+	return err
+}
+
 // MarkUnread flags a read chat as unread, as WhatsApp does: one unread, never more than the
 // chat already had.
 func (s *Store) MarkUnread(chatJID string) error {

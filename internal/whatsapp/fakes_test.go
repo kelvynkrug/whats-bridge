@@ -245,6 +245,23 @@ func (s *fakeStore) ClearUnread(chatJID string) error {
 	return nil
 }
 
+func (s *fakeStore) ReadUpTo(chatJID string, readAt int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.chats[chatJID]
+	if !ok {
+		return nil
+	}
+	after := 0
+	for _, m := range s.messages {
+		if m.ChatJID == chatJID && !m.FromMe && m.TS > readAt {
+			after++
+		}
+	}
+	c.UnreadCount = min(c.UnreadCount, after)
+	return nil
+}
+
 func (s *fakeStore) MarkUnread(chatJID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
