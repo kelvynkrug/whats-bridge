@@ -40,6 +40,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/health", s.health)
 	handle("GET", "/session", s.session)
 	handle("POST", "/session/pair", s.sessionPair)
+	handle("POST", "/session/pair-code", s.sessionPairCode)
 	handle("GET", "/chats", s.listChats)
 	handle("GET", "/contacts/resolve", s.resolveContact)
 	handle("POST", "/contacts/alias", s.setAlias)
@@ -133,6 +134,48 @@ func (s *Server) sessionPair(_ http.ResponseWriter, r *http.Request) (any, error
 		}
 	}()
 	return map[string]bool{"started": true}, nil
+}
+
+// sessionPairCode asks for the code that links the device by phone number, during a
+// pairing round already started.
+func (s *Server) sessionPairCode(_ http.ResponseWriter, r *http.Request) (any, error) {
+	obj, err := bodyRecord(r)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := requireString(obj, "phone")
+	if err != nil {
+		return nil, err
+	}
+	digits := pairPhoneDigits(raw)
+	if digits == "" {
+		return nil, validation(`"phone" must be the account number with country code, such as +55 11 99999-8888`)
+	}
+	code, err := s.deps.WhatsApp.PairCode(r.Context(), digits)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"code": code}, nil
+}
+
+// pairPhoneDigits keeps the digits of a phone number written with +, spaces, dashes,
+// dots or parentheses, or returns "" when it is anything else or not 8 to 15 digits long
+// (E.164).
+func pairPhoneDigits(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		switch {
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case strings.ContainsRune("+ -.()", r):
+		default:
+			return ""
+		}
+	}
+	if n := b.Len(); n < 8 || n > 15 {
+		return ""
+	}
+	return b.String()
 }
 
 // ------------------------------------------------------------------ reading

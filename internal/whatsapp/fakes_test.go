@@ -448,6 +448,9 @@ type fakeClient struct {
 	connectErr  error
 	presenceErr error
 	qr          chan whatsmeow.QRChannelItem
+	pairCode    string
+	pairErr     error
+	pairedPhone string
 	groupInfo   *types.GroupInfo
 	groupErr    error
 	groups      []*types.GroupInfo
@@ -508,6 +511,14 @@ func (f *fakeClient) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelIt
 		return nil, errors.New("no qr channel in this fake")
 	}
 	return f.qr, nil
+}
+
+func (f *fakeClient) PairPhone(_ context.Context, phone string, _ bool, _ whatsmeow.PairClientType, display string) (string, error) {
+	f.record(f.name + ":pairphone:" + display)
+	f.mu.Lock()
+	f.pairedPhone = phone
+	f.mu.Unlock()
+	return f.pairCode, f.pairErr
 }
 
 func (f *fakeClient) AddEventHandlerWithSuccessStatus(h whatsmeow.EventHandlerWithSuccessStatus) uint32 {

@@ -143,6 +143,71 @@ func TestQRPairingFlow(t *testing.T) {
 	close(cl.qr)
 }
 
+func TestPairCodeNeedsAPairingRound(t *testing.T) {
+	old := newFakeClient("old")
+	c, _ := pairHarness(t, old)
+	if _, err := c.PairCode(context.Background(), "5511999998888"); !errors.Is(err, ErrNotPairing) {
+		t.Fatalf("err = %v, want ErrNotPairing", err)
+	}
+	if slices.ContainsFunc(old.Calls(), func(s string) bool { return strings.Contains(s, "pairphone") }) {
+		t.Error("asked WhatsApp for a code with no pairing round")
+	}
+}
+
+func TestPairCodeLivesUntilTheRoundEnds(t *testing.T) {
+	old := newFakeClient("old")
+	c, _ := pairHarness(t, old)
+	cl := newFakeClient("qr")
+	cl.session = false
+	cl.qr = make(chan whatsmeow.QRChannelItem, 4)
+	cl.pairCode = "ABCD-EFGH"
+	c.install(cl)
+	if err := c.connectClient(cl); err != nil {
+		t.Fatal(err)
+	}
+	cl.qr <- whatsmeow.QRChannelItem{Event: whatsmeow.QRChannelEventCode, Code: "2@abc,def"}
+	waitFor(t, "pairing state", func() bool { return c.SessionState().QRDataURL != nil })
+
+	code, err := c.PairCode(context.Background(), "5511999998888")
+	if err != nil || code != "ABCD-EFGH" {
+		t.Fatalf("code %q err %v", code, err)
+	}
+	cl.mu.Lock()
+	phone := cl.pairedPhone
+	cl.mu.Unlock()
+	if phone != "5511999998888" || !slices.Contains(cl.Calls(), "qr:pairphone:"+pairCodeClientName) {
+		t.Errorf("phone %q calls %v", phone, cl.Calls())
+	}
+	if s := c.SessionState(); str(s.PairingCode) != "ABCD-EFGH" {
+		t.Errorf("code not in the session state: %+v", s)
+	}
+
+	cl.qr <- whatsmeow.QRChannelItem{Event: whatsmeow.QRChannelEventCode, Code: "2@ghi,jkl"}
+	waitFor(t, "new QR", func() bool { s := c.SessionState(); return s.QRDataURL != nil && str(s.PairingCode) != "" })
+
+	cl.qr <- whatsmeow.QRChannelTimeout
+	waitFor(t, "close after QR timeout", func() bool { return c.SessionState().State == domain.SessionClose })
+	if c.SessionState().PairingCode != nil {
+		t.Error("the code of a dead round must go away")
+	}
+	close(cl.qr)
+}
+
+func TestPairCodeReportsWhatsAppError(t *testing.T) {
+	old := newFakeClient("old")
+	c, _ := pairHarness(t, old)
+	c.mu.Lock()
+	c.state = domain.SessionState{State: domain.SessionPairing, QRDataURL: domain.Ptr("data:")}
+	c.mu.Unlock()
+	old.pairErr = errors.New("400 bad request")
+	if _, err := c.PairCode(context.Background(), "5511999998888"); err == nil || errors.Is(err, ErrNotPairing) {
+		t.Fatalf("err = %v", err)
+	}
+	if c.SessionState().PairingCode != nil {
+		t.Error("a failed request must not store a code")
+	}
+}
+
 func TestConnectedOpensSession(t *testing.T) {
 	old := newFakeClient("old")
 	c, _ := pairHarness(t, old)

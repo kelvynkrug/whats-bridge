@@ -29,6 +29,9 @@ const (
 	// keepAliveMaxFailTime is how long keepalives may fail before the connection is
 	// recycled, the same limit whatsmeow uses when it reconnects by itself.
 	keepAliveMaxFailTime = 3 * time.Minute
+	// pairCodeClientName is the "Browser (OS)" name the phone shows while linking by code.
+	// WhatsApp only accepts common browsers and systems here.
+	pairCodeClientName = "Chrome (Linux)"
 )
 
 // lastError texts shown in the dashboard, whose UI is in Portuguese.
@@ -175,6 +178,31 @@ func (c *Conn) setQR(code string) {
 	}
 }
 
+// PairCode asks WhatsApp for the code that links this device when typed on the phone, in
+// place of the QR scan. phone is the account number with country code, digits only. It
+// needs a pairing round already showing a QR, which proves the login socket is up; the
+// code stays valid until that round ends.
+func (c *Conn) PairCode(ctx context.Context, phone string) (string, error) {
+	c.mu.Lock()
+	cl := c.client
+	ready := c.state.State == domain.SessionPairing && c.state.QRDataURL != nil
+	c.mu.Unlock()
+	if cl == nil || !ready {
+		return "", ErrNotPairing
+	}
+	code, err := cl.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, pairCodeClientName)
+	if err != nil {
+		return "", fmt.Errorf("request pairing code: %w", err)
+	}
+	c.mu.Lock()
+	if c.client == cl && c.state.State == domain.SessionPairing {
+		c.state.PairingCode = &code
+	}
+	c.mu.Unlock()
+	c.log.Info("pairing code generated, type it on the phone to continue")
+	return code, nil
+}
+
 // qrDataURL renders a QR code as a PNG data URL.
 func qrDataURL(code string) (*string, error) {
 	png, err := qrcode.Encode(code, qrcode.Medium, 256)
@@ -190,9 +218,9 @@ func isTerminal(f *os.File) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-// setClosed records a closed connection. The QR of the dead connection goes away with it:
-// the dashboard must not show a code that no longer pairs. After a stream replacement the
-// fatal reason stays.
+// setClosed records a closed connection. The QR and the pairing code of the dead
+// connection go away with it: nobody must be shown a code that no longer pairs. After a
+// stream replacement the fatal reason stays.
 func (c *Conn) setClosed(reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -201,6 +229,7 @@ func (c *Conn) setClosed(reason string) {
 	}
 	c.state.State = domain.SessionClose
 	c.state.QRDataURL = nil
+	c.state.PairingCode = nil
 	c.state.LastError = domain.Ptr(reason)
 }
 
@@ -348,6 +377,7 @@ func (c *Conn) setFatal(logMsg, lastError string) {
 	c.stopReconnectLocked()
 	c.state.State = domain.SessionClose
 	c.state.QRDataURL = nil
+	c.state.PairingCode = nil
 	c.state.LastError = domain.Ptr(lastError)
 }
 

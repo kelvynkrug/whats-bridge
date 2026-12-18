@@ -20,6 +20,7 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 
+	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 	"github.com/kelvynkrug/whats-bridge/internal/rawmsg"
 	"github.com/kelvynkrug/whats-bridge/internal/store"
@@ -27,6 +28,9 @@ import (
 
 // ErrNotConnected is returned by actions that need a WhatsApp client when there is none.
 var ErrNotConnected = errors.New("whatsapp not connected")
+
+// ErrNotPairing is returned by PairCode when no pairing round is waiting for the phone.
+var ErrNotPairing = apperr.Conflict("NOT_PAIRING", "no pairing in progress: start one with POST /session/pair or wait for the QR code")
 
 // ErrRawUnavailable is returned by Download and IsViewOnce when the message has no usable
 // raw_json (unknown id, deleted message or unreadable JSON).

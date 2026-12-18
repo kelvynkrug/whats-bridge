@@ -25,6 +25,9 @@ type Store interface {
 type WhatsApp interface {
 	SessionState() domain.SessionState
 	ForcePair(ctx context.Context) error
+	// PairCode returns the code that links the device when typed on the phone. phone has
+	// only digits.
+	PairCode(ctx context.Context, phone string) (string, error)
 	GetGroupParticipants(ctx context.Context, groupJID string, refresh bool, maxAge time.Duration) ([]domain.GroupParticipant, error)
 	MarkRead(ctx context.Context, chatJID string) error
 	React(ctx context.Context, chatJID, messageID, emoji string) error

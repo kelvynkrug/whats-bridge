@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dashboard unread inbox: read a conversation, transcribe audio, mark it as read and reply
   through the send gate, with the same preview and confirmations an agent gets.
 - `POST /gate/drafts/:id/confirm`: the dashboard can approve a pending send draft.
+- Pairing by phone number: `whats-bridge pair -phone <number>` prints a code to type on
+  the phone instead of scanning the QR, backed by `POST /session/pair-code`.
 
 ### Changed
 

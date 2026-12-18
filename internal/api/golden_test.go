@@ -287,6 +287,11 @@ func (f goldenWA) ForcePair(context.Context) error {
 	return f.r.result(f.r.take("wa", "forcePair"), nil)
 }
 
+func (f goldenWA) PairCode(context.Context, string) (string, error) {
+	f.r.t.Error("the golden calls never ask for a pairing code")
+	return "", nil
+}
+
 func (f goldenWA) GetGroupParticipants(_ context.Context, jid string, refresh bool, maxAge time.Duration) ([]domain.GroupParticipant, error) {
 	if maxAge != 0 {
 		f.r.t.Errorf("maxAge = %s, want the default", maxAge)

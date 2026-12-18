@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -72,11 +73,27 @@ func (e *apiError) Error() string {
 }
 
 func (c *daemonClient) do(ctx context.Context, method, path string, timeout time.Duration, out any) error {
+	return c.doJSON(ctx, method, path, timeout, nil, out)
+}
+
+// doJSON is do with in sent as a JSON body, when it is not nil.
+func (c *daemonClient) doJSON(ctx context.Context, method, path string, timeout time.Duration, in, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
+	var reqBody io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		reqBody = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reqBody)
 	if err != nil {
 		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("X-WA-Agent", agentHeader)
 	if c.token != "" {
@@ -134,4 +151,15 @@ func (c *daemonClient) session(ctx context.Context) (*domain.SessionState, error
 
 func (c *daemonClient) pair(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, "/session/pair", 10*time.Second, nil)
+}
+
+// pairCode asks for the code that links the device when typed on the phone.
+func (c *daemonClient) pairCode(ctx context.Context, phone string) (string, error) {
+	var out struct {
+		Code string `json:"code"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/session/pair-code", 30*time.Second, map[string]string{"phone": phone}, &out); err != nil {
+		return "", err
+	}
+	return out.Code, nil
 }

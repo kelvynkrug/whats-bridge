@@ -100,6 +100,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `DRAFT_ALREADY_PENDING` | 409 | drafts | the chat already has an active draft. `detail.draftId` is its opaque id (the same as in `GET /gate`), never the confirm token |
 | `QUOTE_WRONG_CHAT` | 409 | `/send/draft` | the quoted message belongs to another chat |
 | `MENTION_AMBIGUOUS` | 409 | `/send/draft` | a mention matched several members. `detail.candidates` lists up to 8 |
+| `NOT_PAIRING` | 409 | `/session/pair-code` | no pairing round is showing a QR code yet; start one with `POST /session/pair` or wait for the QR |
 | `MESSAGE_DELETED` | 409 | edit and delete | the target was already deleted for everyone |
 | `EDIT_NOT_SUPPORTED` | 409 | edit | only text messages can be edited |
 | `EDIT_WINDOW_EXPIRED` | 409 | edit | more than 15 minutes since the message was sent |
@@ -137,6 +138,7 @@ problem is in `MediaArtifact.error`:
 | GET | `/health` | | `{ ok, version, session, account }` (no token) |
 | GET | `/session` | | `SessionState` |
 | POST | `/session/pair` | | `{ started: true }` |
+| POST | `/session/pair-code` | `{ phone }` | `{ code }` |
 | GET | `/chats` | `?limit=30&only_unread=false` | `{ chats: ChatSummary[] }` |
 | GET | `/contacts/resolve` | `?q=<query>` | `{ matches: ContactMatch[] }` |
 | POST | `/contacts/alias` | `{ alias, jid }` | `{ ok: true }` |
@@ -202,7 +204,8 @@ the minimum: no account number (`me`), no QR code, no last error. Those are in `
 ```
 
 `state` is `connecting`, `open`, `close` or `pairing`. `qrDataUrl` is set only while pairing.
-`me` is `{ "jid", "name" }` once paired. `lastError` explains a `close`, for example a
+`pairingCode` appears only after `POST /session/pair-code` and goes away when that pairing
+round ends. `me` is `{ "jid", "name" }` once paired. `lastError` explains a `close`, for example a
 fatal stream replacement.
 
 ### POST /session/pair
@@ -213,6 +216,24 @@ from the phone: use it on purpose only.
 
 ```json
 { "started": true }
+```
+
+### POST /session/pair-code
+
+Links the device by phone number instead of the QR scan. It needs a pairing round already
+showing a QR code (`state: "pairing"` with `qrDataUrl`), so call it after `POST
+/session/pair` or with no stored session. `phone` is the account number with country
+code; `+`, spaces, dashes, dots and parentheses are accepted. WhatsApp sends a
+notification to that phone, where the code is typed under **Linked devices > Link a
+device > Link with phone number instead**. The code lasts until the round ends; a new
+round needs a new code.
+
+```json
+{ "phone": "+55 11 99999-8888" }
+```
+
+```json
+{ "code": "ABCD-EFGH" }
 ```
 
 ## Reading

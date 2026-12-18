@@ -43,7 +43,7 @@ Commands:
   logs        follow the daemon logs
   token       print the API token (-copy copies it to the clipboard)
   open        open the dashboard in the browser, already authenticated
-  pair        show a QR code in the terminal to link the device
+  pair        show a QR code in the terminal to link the device (-phone: a code to type)
   doctor      full health check of the installation
   service     install|status|uninstall the launchd or systemd user service
   import      import the state folder of a Baileys-based bridge (-from <dir>)

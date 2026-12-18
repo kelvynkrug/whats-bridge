@@ -87,6 +87,7 @@ whats-bridge pair      # mostra um QR code no terminal
 ```
 
 No celular: **WhatsApp > Aparelhos conectados > Conectar aparelho**, e escaneie o QR code.
+Para digitar um código em vez de escanear, rode `whats-bridge pair -phone "+55 11 99999-8888"`.
 
 ```bash
 # 4. Registre o servidor MCP no seu agente, por exemplo no Claude Code

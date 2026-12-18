@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -353,6 +354,8 @@ type fakeDaemon struct {
 	paired    int
 	onSession func(n int) map[string]any
 	calls     int
+	pairCodes []string
+	codeBody  []string
 }
 
 func startFakeDaemon(t *testing.T, home string, f *fakeDaemon) {
@@ -385,6 +388,17 @@ func startFakeDaemon(t *testing.T, home string, f *fakeDaemon) {
 		case "POST /session/pair":
 			f.paired++
 			_, _ = w.Write([]byte(`{"started":true}`))
+		case "POST /session/pair-code":
+			raw, _ := io.ReadAll(r.Body)
+			f.codeBody = append(f.codeBody, r.Header.Get("Content-Type")+" "+string(raw))
+			if len(f.pairCodes) == 0 {
+				w.WriteHeader(409)
+				_, _ = w.Write([]byte(`{"error":{"code":"NOT_PAIRING","message":"no"}}`))
+				break
+			}
+			code := f.pairCodes[0]
+			f.pairCodes = f.pairCodes[1:]
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": code})
 		default:
 			w.WriteHeader(404)
 		}
@@ -476,6 +490,75 @@ func TestPairShowsQRUntilOpen(t *testing.T) {
 	}
 	if !strings.Contains(s, "paired:") || f.paired != 0 {
 		t.Errorf("paired=%d output:\n%s", f.paired, s)
+	}
+}
+
+func TestPairWithPhoneShowsACodePerRound(t *testing.T) {
+	home := t.TempDir()
+	qr := qrDataURL(t, "round")
+	f := &fakeDaemon{tokenPath: filepath.Join(home, "token"), pairCodes: []string{"ABCD-EFGH", "WXYZ-1234"}}
+	f.onSession = func(n int) map[string]any {
+		pairing := map[string]any{"state": "pairing", "qrDataUrl": qr, "me": nil, "since": 1, "lastError": nil}
+		switch {
+		case n <= 2, n == 5:
+			return pairing
+		case n == 3:
+			pairing["pairingCode"] = "ABCD-EFGH"
+			return pairing
+		case n == 4:
+			return map[string]any{"state": "close", "qrDataUrl": nil, "me": nil, "since": 1, "lastError": nil}
+		case n == 6:
+			pairing["pairingCode"] = "WXYZ-1234"
+			return pairing
+		}
+		return map[string]any{"state": "open", "qrDataUrl": nil, "me": map[string]any{"jid": "5511999998888@s.whatsapp.net", "name": nil}, "since": 1, "lastError": nil}
+	}
+	f.session = map[string]any{"state": "pairing"}
+	startFakeDaemon(t, home, f)
+	a, out, errOut := testApp(t)
+	if code := a.main([]string{"pair", "-phone", "+55 11 99999-8888", "-timeout", "20s"}); code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	s := out.String()
+	for _, code := range []string{"ABCD-EFGH", "WXYZ-1234"} {
+		if n := strings.Count(s, "Pairing code: "+code); n != 1 {
+			t.Errorf("code %s printed %d times, want 1:\n%s", code, n, s)
+		}
+	}
+	if strings.Contains(s, "Scan it") || !strings.Contains(s, "paired:") {
+		t.Errorf("output:\n%s", s)
+	}
+	want := `application/json {"phone":"+55 11 99999-8888"}`
+	if len(f.codeBody) != 2 || f.codeBody[0] != want {
+		t.Errorf("pair-code requests %q, want two of %q", f.codeBody, want)
+	}
+}
+
+func TestPairWithPhoneWaitsWhenTheRoundIsGone(t *testing.T) {
+	home := t.TempDir()
+	qr := qrDataURL(t, "round")
+	f := &fakeDaemon{tokenPath: filepath.Join(home, "token")}
+	f.onSession = func(n int) map[string]any {
+		if n <= 2 {
+			return map[string]any{"state": "pairing", "qrDataUrl": qr, "since": 1}
+		}
+		if n == 3 {
+			f.pairCodes = []string{"ABCD-EFGH"}
+			return map[string]any{"state": "pairing", "qrDataUrl": qr, "since": 1}
+		}
+		if n == 4 {
+			return map[string]any{"state": "pairing", "qrDataUrl": qr, "pairingCode": "ABCD-EFGH", "since": 1}
+		}
+		return map[string]any{"state": "open", "me": map[string]any{"jid": "5511999998888@s.whatsapp.net"}, "since": 1}
+	}
+	f.session = map[string]any{"state": "pairing"}
+	startFakeDaemon(t, home, f)
+	a, out, errOut := testApp(t)
+	if code := a.main([]string{"pair", "-phone", "5511999998888", "-timeout", "20s"}); code != 0 {
+		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
+	}
+	if !strings.Contains(out.String(), "Pairing code: ABCD-EFGH") || len(f.codeBody) != 2 {
+		t.Errorf("requests %d output:\n%s", len(f.codeBody), out)
 	}
 }
 

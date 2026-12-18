@@ -83,7 +83,8 @@ whats-bridge start
 whats-bridge pair      # shows a QR code in the terminal
 ```
 
-On your phone: **WhatsApp > Linked devices > Link a device**, then scan the QR code.
+On your phone: **WhatsApp > Linked devices > Link a device**, then scan the QR code. To
+type a code instead of scanning, run `whats-bridge pair -phone "+55 11 99999-8888"`.
 
 ```bash
 # 4. Register the MCP server in your agent, for example Claude Code

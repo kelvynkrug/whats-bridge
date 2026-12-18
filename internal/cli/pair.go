@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
@@ -14,9 +15,10 @@ import (
 var pairPollInterval = time.Second
 
 func (a *app) cmdPair(args []string) error {
-	fs := a.newFlagSet("pair", "pair [-yes] [-timeout 3m]")
+	fs := a.newFlagSet("pair", "pair [-phone +5511999998888] [-yes] [-timeout 3m]")
 	yes := fs.Bool("yes", false, "unlink a connected device without asking")
 	timeout := fs.Duration("timeout", 3*time.Minute, "how long to wait for the scan")
+	phoneNumber := fs.String("phone", "", "link by typing a code on the phone instead of scanning a QR: the account number with country code")
 	if err := fs.parse(args, false); err != nil {
 		return err
 	}
@@ -42,9 +44,9 @@ func (a *app) cmdPair(args []string) error {
 	repair := s.State == domain.SessionOpen || s.State == domain.SessionClose
 	if repair {
 		if s.State == domain.SessionOpen {
-			a.warn("this UNLINKS the connected device (%s) from WhatsApp and needs a new QR scan", describeMe(s))
+			a.warn("this UNLINKS the connected device (%s) from WhatsApp and needs a new pairing", describeMe(s))
 		} else {
-			a.warn("this erases the stored session and needs a new QR scan")
+			a.warn("this erases the stored session and needs a new pairing")
 		}
 		if !*yes {
 			if !a.isTTY() {
@@ -59,14 +61,15 @@ func (a *app) cmdPair(args []string) error {
 			return err
 		}
 	}
-	return a.waitPairing(ctx, c, !repair, *timeout)
+	return a.waitPairing(ctx, c, !repair, *timeout, strings.TrimSpace(*phoneNumber))
 }
 
-// waitPairing polls GET /session, printing each new QR code, until the device is linked.
-// acceptOpen tells whether an "open" state before any QR already counts as paired.
-func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool, timeout time.Duration) error {
+// waitPairing polls GET /session until the device is linked, printing each new QR code,
+// or with a phone number the pairing code of each pairing round. acceptOpen tells whether
+// an "open" state before any QR already counts as paired.
+func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool, timeout time.Duration, phoneNumber string) error {
 	deadline := time.Now().Add(timeout)
-	lastQR := ""
+	lastQR, lastCode := "", ""
 	for {
 		s, err := c.session(ctx)
 		if err != nil {
@@ -78,6 +81,12 @@ func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool,
 		switch s.State {
 		case domain.SessionPairing:
 			acceptOpen = true
+			if phoneNumber != "" {
+				if err := a.showPairCode(ctx, c, s, phoneNumber, &lastCode); err != nil {
+					return err
+				}
+				break
+			}
 			if s.QRDataURL != nil && *s.QRDataURL != lastQR {
 				lastQR = *s.QRDataURL
 				if err := a.printQR(lastQR); err != nil {
@@ -95,6 +104,9 @@ func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool,
 			}
 		}
 		if time.Now().After(deadline) {
+			if phoneNumber != "" {
+				return fmt.Errorf("the code was not entered in %s; run 'whats-bridge pair -phone' again", timeout)
+			}
 			return fmt.Errorf("no scan in %s; run 'whats-bridge pair' again", timeout)
 		}
 		select {
@@ -103,6 +115,35 @@ func (a *app) waitPairing(ctx context.Context, c *daemonClient, acceptOpen bool,
 		case <-time.After(pairPollInterval):
 		}
 	}
+}
+
+// showPairCode prints the pairing code of the current round, asking the daemon for one
+// once the round shows a QR (the login socket is up) and has no code yet. A round that
+// ended between the poll and the request is not an error: the next round gets a code.
+func (a *app) showPairCode(ctx context.Context, c *daemonClient, s *domain.SessionState, phoneNumber string, lastCode *string) error {
+	code := ""
+	switch {
+	case s.PairingCode != nil:
+		code = *s.PairingCode
+	case s.QRDataURL != nil:
+		got, err := c.pairCode(ctx, phoneNumber)
+		var apiErr *apiError
+		if errors.As(err, &apiErr) && apiErr.Code == "NOT_PAIRING" {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("could not get a pairing code: %w", err)
+		}
+		code = got
+	}
+	if code == "" || code == *lastCode {
+		return nil
+	}
+	*lastCode = code
+	a.say("Pairing code: %s", code)
+	a.say("On your phone: WhatsApp > Linked devices > Link a device > Link with phone number instead, and type it.")
+	a.say("The code lasts a few minutes; waiting for it (Ctrl+C to quit)...")
+	return nil
 }
 
 func (a *app) printQR(dataURL string) error {

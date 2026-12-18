@@ -68,6 +68,9 @@ func (*stubWA) SessionState() domain.SessionState {
 	return domain.SessionState{State: domain.SessionOpen, Since: 42}
 }
 func (*stubWA) ForcePair(context.Context) error { return nil }
+func (*stubWA) PairCode(context.Context, string) (string, error) {
+	return "ABCD-EFGH", nil
+}
 func (*stubWA) GetGroupParticipants(context.Context, string, bool, time.Duration) ([]domain.GroupParticipant, error) {
 	return nil, nil
 }
@@ -691,6 +694,46 @@ func TestShutdownCancelsPairing(t *testing.T) {
 	case <-wa.stopped:
 	case <-time.After(2 * time.Second):
 		t.Fatal("pairing context not cancelled on shutdown")
+	}
+}
+
+type pairCodeWA struct {
+	stubWA
+	phone string
+	err   error
+}
+
+func (p *pairCodeWA) PairCode(_ context.Context, phone string) (string, error) {
+	p.phone = phone
+	if p.err != nil {
+		return "", p.err
+	}
+	return "ABCD-EFGH", nil
+}
+
+func TestSessionPairCode(t *testing.T) {
+	wa := &pairCodeWA{}
+	s := newTestServer(t, func(d *Deps) { d.WhatsApp = wa })
+	rec := call(t, s, "POST", "/session/pair-code", `{"phone":"+55 (11) 99999-8888"}`)
+	if rec.Code != 200 || rec.Body.String() != `{"code":"ABCD-EFGH"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if wa.phone != "5511999998888" {
+		t.Errorf("phone sent to WhatsApp = %q", wa.phone)
+	}
+
+	for _, body := range []string{``, `{}`, `{"phone":""}`, `{"phone":"1234"}`, `{"phone":"55119999x8888"}`, `{"phone":"1234567890123456"}`} {
+		wa.phone = ""
+		rec := call(t, s, "POST", "/session/pair-code", body)
+		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "VALIDATION") || wa.phone != "" {
+			t.Errorf("body %q: %d %s (phone %q)", body, rec.Code, rec.Body.String(), wa.phone)
+		}
+	}
+
+	wa.err = apperr.Conflict("NOT_PAIRING", "no pairing in progress")
+	rec = call(t, s, "POST", "/session/pair-code", `{"phone":"5511999998888"}`)
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "NOT_PAIRING") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }
 

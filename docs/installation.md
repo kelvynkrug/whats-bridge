@@ -129,6 +129,17 @@ whats-bridge pair
 Link a device** and scan it. QR codes expire in under a minute; if it times out, run
 `pair` again. The dashboard (`whats-bridge open`) shows the same QR code.
 
+To link without scanning, for example when the phone is the only screen around, pass the
+account number:
+
+```bash
+whats-bridge pair -phone "+55 11 99999-8888"
+```
+
+`pair` prints an 8 character code. On the phone, tap the WhatsApp notification or open
+**WhatsApp > Linked devices > Link a device > Link with phone number instead**, and type
+it. When a round ends without the code being typed, `pair` asks for a new one.
+
 After pairing, `whats-bridge status` should report the session as connected. The session
 is stored in `$WA_BRIDGE_HOME/session.db`, so you do not need to scan again after a
 restart.

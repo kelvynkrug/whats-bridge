@@ -212,8 +212,11 @@ type SessionState struct {
 	State     SessionStatus `json:"state"`
 	Me        *SessionMe    `json:"me"`
 	QRDataURL *string       `json:"qrDataUrl"`
-	Since     int64         `json:"since"`
-	LastError *string       `json:"lastError"`
+	// PairingCode is the code to type on the phone, set only after one was requested in
+	// the current pairing round.
+	PairingCode *string `json:"pairingCode,omitempty"`
+	Since       int64   `json:"since"`
+	LastError   *string `json:"lastError"`
 }
 
 // DraftInput creates a send draft. To accepts a JID or a contact query.
