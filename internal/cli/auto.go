@@ -24,7 +24,7 @@ type autoStatusResponse struct {
 // cmdAuto is the switch of the autoreply mode (ADR 0013). It talks to the daemon with the
 // API token, never with the autoreply token.
 func (a *app) cmdAuto(args []string) error {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") { //nolint:gosec // G602: len checked first
 		fs := a.newFlagSet("auto", autoSynopsis)
 		if err := fs.parse(args, false); err != nil {
 			return err
@@ -32,7 +32,7 @@ func (a *app) cmdAuto(args []string) error {
 		fs.Usage()
 		return usageError{}
 	}
-	sub, rest := args[0], args[1:]
+	sub, rest := args[0], args[1:] //nolint:gosec // G602: args is not empty here
 	fs := a.newFlagSet("auto "+sub, autoSynopsis)
 	var chat *string
 	var minutes *int

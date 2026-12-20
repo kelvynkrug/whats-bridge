@@ -93,14 +93,15 @@ func (r *realClient) SetAbout(ctx context.Context, text string) error {
 	if mexErr == nil {
 		return nil
 	}
-	_, err := r.DangerousInternals().SendIQ(ctx, whatsmeow.DangerousInfoQuery{
-		Namespace: "status",
-		Type:      "set",
-		To:        types.ServerJID,
-		Content:   []waBinary.Node{{Tag: "status", Content: []byte(text)}},
-	})
+	_, err := r.DangerousInternals().SendIQ( //nolint:staticcheck // the status IQ is the only fallback when the mutation is refused
+		ctx, whatsmeow.DangerousInfoQuery{
+			Namespace: "status",
+			Type:      "set",
+			To:        types.ServerJID,
+			Content:   []waBinary.Node{{Tag: "status", Content: []byte(text)}},
+		})
 	if err != nil {
-		return fmt.Errorf("set about: %w (status query: %v)", mexErr, err)
+		return fmt.Errorf("set about: %w (status query: %w)", mexErr, err)
 	}
 	return nil
 }

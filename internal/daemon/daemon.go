@@ -47,18 +47,17 @@ var ErrShutdownTimeout = errors.New("shutdown did not finish in time")
 // connectWhatsApp opens the WhatsApp session. Tests replace it to boot without a network.
 var connectWhatsApp = func(ctx context.Context, wa *whatsapp.Conn) error { return wa.Connect(ctx) }
 
-// Run boots the daemon and blocks until ctx ends, then shuts down within ShutdownTimeout
-// (returning ErrShutdownTimeout past it). Boot order: refuse a Baileys state folder, umask,
-// log, lock, state folder permissions, database, listener, WhatsApp. The port is taken
-// before the WhatsApp session opens, so a second daemon on the same port fails before it
-// can touch the session.
-
 // Above these autoreply limits the daemon warns at boot.
 const (
 	autoReplyHighPerHour = 600
 	autoReplyHighPerDay  = 5000
 )
 
+// Run boots the daemon and blocks until ctx ends, then shuts down within ShutdownTimeout
+// (returning ErrShutdownTimeout past it). Boot order: refuse a Baileys state folder, umask,
+// log, lock, state folder permissions, database, listener, WhatsApp. The port is taken
+// before the WhatsApp session opens, so a second daemon on the same port fails before it
+// can touch the session.
 func Run(ctx context.Context, cfg *config.Config, version string) error {
 	if err := refuseBaileysState(cfg.Home); err != nil {
 		return err
