@@ -168,6 +168,8 @@ type draftPayload struct {
 	EstimatedDelay  int64                `json:"estimatedDelayMs"`
 	// AutoReply marks a draft of the autoreply mode: only ConfirmAutoReply confirms it.
 	AutoReply bool `json:"autoReply,omitempty"`
+	// Grant is recorded with the send of an autoreply draft, in the same transaction.
+	Grant *store.AutoReplyGrant `json:"grant,omitempty"`
 }
 
 func (p draftPayload) action() domain.DraftAction {
@@ -740,10 +742,10 @@ func (g *Gate) auditBlocked(traceID, agent, jid string, now int64, detail map[st
 // Draft creates a send draft: it resolves the destination, checks the blocklist and the
 // limits and builds the preview the human approves. Nothing is sent.
 func (g *Gate) Draft(ctx context.Context, in domain.DraftInput, agent string) (domain.SendDraft, error) {
-	return g.draft(ctx, in, agent, false)
+	return g.draft(ctx, in, agent, false, nil)
 }
 
-func (g *Gate) draft(ctx context.Context, in domain.DraftInput, agent string, auto bool) (domain.SendDraft, error) {
+func (g *Gate) draft(ctx context.Context, in domain.DraftInput, agent string, auto bool, grant *store.AutoReplyGrant) (domain.SendDraft, error) {
 	traceID := traceOf(ctx)
 	now := g.nowMs()
 
@@ -880,6 +882,7 @@ func (g *Gate) draft(ctx context.Context, in domain.DraftInput, agent string, au
 		Warnings:       warnings,
 		EstimatedDelay: plan.TotalMs,
 		AutoReply:      auto,
+		Grant:          grant,
 	}
 	if err := g.insertDraft(token, jid, payload, agent, traceID, now, expiresAt, func() error {
 		return g.draftSlot(jid, firstContact, auto, now, qc)
@@ -1134,6 +1137,10 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 	// Atomic consumption: UPDATE ... WHERE status='pending' AND expires_at > now inside
 	// the store, in the same transaction as the sends row. This is what guarantees single
 	// use; the read above only validates without burning the token.
+	var grants []store.AutoReplyGrant
+	if auto && payload.Grant != nil {
+		grants = append(grants, *payload.Grant)
+	}
 	row, err := g.store.ConsumeDraftAndInsertSend(token, now, store.SendRecord{
 		SendID:         sendID,
 		ChatJID:        jid,
@@ -1146,7 +1153,11 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 		MessageIDsJSON: domain.Ptr("[]"),
 		FirstContact:   firstContact,
 		AutoReply:      auto,
-	})
+	}, grants...)
+	if errors.Is(err, store.ErrApprovalSpent) {
+		return "", 0, apperr.Conflict("AUTOREPLY_APPROVAL_USED",
+			"this /admin message of the owner already released a reply, or its consultation is already answered")
+	}
 	if err != nil {
 		return "", 0, err
 	}

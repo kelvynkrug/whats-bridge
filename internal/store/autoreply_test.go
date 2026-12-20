@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -109,5 +110,91 @@ func TestAutoReplyRecords(t *testing.T) {
 	ok(t, s.SetAutoReplyState(false, nil, 6))
 	if st := must(s.GetAutoReplyState()); st.Paused || st.Reason != nil {
 		t.Fatalf("state %+v", st)
+	}
+}
+
+func TestOwnerApprovals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wa.db")
+	s := openAt(t, path)
+	now := int64(1_000_000)
+	for _, tok := range []string{"consult", "reply", "again", "other"} {
+		ok(t, s.InsertDraft(DraftRecord{ConfirmToken: tok, ChatJID: ana, PayloadJSON: "{}", CreatedAt: now, ExpiresAt: now + 100}))
+	}
+	consult := SendRecord{SendID: "c1", ChatJID: bia, StartedAt: now, Stage: "queued", AutoReply: true}
+	must(s.ConsumeDraftAndInsertSend("consult", now, consult, AutoReplyGrant{ConsultFor: ana}))
+	if got := must(s.OpenConsult(ana, 0, now+50)); got != "" {
+		t.Fatalf("a consultation not delivered yet is open: %q", got)
+	}
+	ok(t, s.InsertAutoReplyMessage("m-c1", bia, "c1", now+10))
+	if got := must(s.OpenConsult(ana, 0, now+50)); got != "c1" {
+		t.Fatalf("open consult %q", got)
+	}
+	if got := must(s.OpenConsult(ana, 0, now+10)); got != "" {
+		t.Fatal("an /admin from before the consultation does not answer it")
+	}
+	if got := must(s.OpenConsult(ana, now+11, now+50)); got != "" {
+		t.Fatal("a consultation older than the window is not open")
+	}
+	if got := must(s.OpenConsult(bia, 0, now+50)); got != "" {
+		t.Fatal("a consultation about another client")
+	}
+
+	grant := AutoReplyGrant{ApprovalMessageID: "adm", ConsultSendID: "c1"}
+	reply := SendRecord{SendID: "r1", ChatJID: ana, StartedAt: now + 20, Stage: "queued", AutoReply: true}
+	if d := must(s.ConsumeDraftAndInsertSend("reply", now, reply, grant)); d == nil {
+		t.Fatal("the reply was not recorded")
+	}
+	if !must(s.OwnerApprovalUsed("adm")) || must(s.CountOwnerApprovalsSince(now+20)) != 1 || must(s.CountOwnerApprovalsSince(now+21)) != 0 {
+		t.Fatal("the approval is not spent at used_at")
+	}
+	if got := must(s.OpenConsult(ana, 0, now+50)); got != "" {
+		t.Fatal("a resolved consultation is still open")
+	}
+
+	_, err := s.ConsumeDraftAndInsertSend("again", now, SendRecord{SendID: "r2", ChatJID: ana, StartedAt: now, Stage: "queued", AutoReply: true}, grant)
+	if !errors.Is(err, ErrApprovalSpent) {
+		t.Fatalf("err = %v, want ErrApprovalSpent", err)
+	}
+	if got := must(s.GetSend("r2")); got != nil || must(s.GetDraft("again")).Status != DraftPending {
+		t.Fatal("a spent approval must roll the whole confirm back")
+	}
+	_, err = s.ConsumeDraftAndInsertSend("other", now, SendRecord{SendID: "r3", ChatJID: ana, StartedAt: now, Stage: "queued", AutoReply: true},
+		AutoReplyGrant{ApprovalMessageID: "adm-2", ConsultSendID: "c1"})
+	if !errors.Is(err, ErrApprovalSpent) || must(s.OwnerApprovalUsed("adm-2")) {
+		t.Fatalf("a resolved consultation must roll back the new approval too: %v", err)
+	}
+
+	ok(t, s.Close())
+	r := openAt(t, path)
+	if !must(r.OwnerApprovalUsed("adm")) {
+		t.Fatal("a spent approval is forgotten after a restart")
+	}
+
+	ok(t, r.UpsertMessage(domain.StoredMessage{ID: "i1", ChatJID: ana, TS: 50, Type: domain.TypeText, MediaState: domain.MediaNone}, "{}"))
+	ok(t, r.UpsertMessage(domain.StoredMessage{ID: "o1", ChatJID: ana, FromMe: true, TS: 60, Type: domain.TypeText, MediaState: domain.MediaNone}, "{}"))
+	if ts := must(r.LastInboundMessageAt(ana)); ts == nil || *ts != 50 {
+		t.Fatalf("last inbound %v", ts)
+	}
+	if ts := must(r.LastInboundMessageAt(bia)); ts != nil {
+		t.Fatalf("last inbound of bia %v", *ts)
+	}
+}
+
+func TestMigration9AddsOwnerApprovals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v8.db")
+	s := openAt(t, path)
+	ok(t, s.InsertSend(SendRecord{SendID: "old", ChatJID: ana, StartedAt: 10, Stage: "done", AutoReply: true}))
+	ok(t, s.Close())
+	rawExec(t, path, `DROP TABLE autoreply_approvals; DROP TABLE autoreply_consults`)
+
+	m := reopenAt(t, path, 8)
+	if n := must(m.CountOwnerApprovalsSince(0)); n != 0 {
+		t.Fatalf("approvals %d", n)
+	}
+	if got := must(m.OpenConsult(ana, 0, 100)); got != "" {
+		t.Fatalf("consult %q", got)
+	}
+	if got := must(m.GetSend("old")); got == nil || !got.AutoReply {
+		t.Fatalf("an existing autoreply send survives: %+v", got)
 	}
 }

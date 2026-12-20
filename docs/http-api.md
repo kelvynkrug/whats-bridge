@@ -827,6 +827,12 @@ with its code:
 | `AUTOREPLY_TAKEOVER` | 409 | a human answered the chat: a message from the account that the mode did not send, in the last `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`. `detail.pausedUntil` is that message plus the pause |
 | `AUTOREPLY_NOT_INBOUND` | 409 | the chat has no messages, or its latest message is from the account (the mode already answered) |
 | `AUTOREPLY_INBOUND_STALE` | 409 | the latest message is from the other person but older than `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS`. `detail.ageMs` and `detail.windowMs` |
+| `AUTOREPLY_CONSULT_INVALID` | 400 | `consultForChat` is not accepted. `detail.reason`: `not_owner_chat` (the message is not to the owner's chat), `not_direct_chat` or `owner` (it names the owner) |
+| `AUTOREPLY_APPROVAL_INVALID` | 409 | `ownerApprovalMessageId` does not release this reply. `detail.reason`: `no_owner` (no `WA_AUTOREPLY_OWNER_JID`), `owner_chat` (the destination is the owner), `not_found`, `not_owner_chat`, `from_me` (sent by the account), `deleted`, `edited`, `not_admin` (does not start with `/admin`) or `future` (dated more than 5 minutes ahead) |
+| `AUTOREPLY_APPROVAL_EXPIRED` | 409 | the approval message is older than `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES`. `detail.ageMs` and `detail.windowMs` |
+| `AUTOREPLY_APPROVAL_NO_CONVERSATION` | 409 | the destination did not write, or the mode did not deliver a message to it, in the last `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`. `detail.windowMs` |
+| `AUTOREPLY_APPROVAL_USED` | 409 | that approval message already released a reply, or its consultation was answered meanwhile |
+| `AUTOREPLY_APPROVAL_NO_CONSULT` | 409 | no unanswered consultation about the destination (`consultForChat`) was delivered to the owner in the last `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS` before the approval message. `detail.windowMs` |
 | `AUTOREPLY_ALREADY_ANSWERED` | 409 | a reply of the mode to this chat is still queued or sending, or the mode already delivered a message after the latest one from the other person. A failed or cancelled reply that delivered nothing does not count |
 | `AUTOREPLY_REPLY_NOT_FOUND` | 404 | `replyToMessageId` does not exist |
 | `AUTOREPLY_REPLY_WRONG_CHAT` | 409 | `replyToMessageId` belongs to another chat |
@@ -849,6 +855,33 @@ or a human took the chat over meanwhile, it ends `cancelled` with nothing sent, 
 hand or by itself), pausing a chat and a takeover also cancel at once the replies already
 running in their scope, like `POST /send/cancel`: a bubble on its way still arrives,
 nothing after it does. `autoreply.paused` reports how many in `detail.cancelled`.
+
+#### A reply the owner approved
+
+`ownerApprovalMessageId`, optional, is the id of a message the owner sent in their chat
+starting with `/admin` (case ignored, followed by a space or nothing). With it, the reply
+skips `AUTOREPLY_NOT_INBOUND`, `AUTOREPLY_INBOUND_STALE` and `AUTOREPLY_ALREADY_ANSWERED`,
+so the bot can deliver an answer to a person it already told "I will check". The checks of
+the approval replace them, in this order: owner configured, destination not the owner, the
+message exists, is in the owner's chat, came from the owner, was not deleted nor edited,
+starts with `/admin`, is not dated in the future, is recent, was not used, the destination
+is a conversation in progress, and the owner was consulted about it before the approval.
+Every other check of the table above still applies. One approval releases one reply and
+answers one consultation; both are spent in the transaction of the send, so a reply refused
+before it leaves them untouched.
+
+The consultation is the message to the owner's chat with `consultForChat`, the client it is
+about (accepted only there, canonicalized, never the owner):
+
+```json
+{ "chatJid": "5551999990000@s.whatsapp.net", "text": "#1 Ana asks to move her slot. Can I?", "consultForChat": "5511999998888@s.whatsapp.net" }
+```
+
+```json
+{ "chatJid": "5511999998888@s.whatsapp.net", "text": "Done, we fixed it", "ownerApprovalMessageId": "3EB0AD11C0FFEE" }
+```
+
+An empty `ownerApprovalMessageId` or `consultForChat` is `VALIDATION`.
 
 #### The owner's chat
 
@@ -878,7 +911,9 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
     "inboundWindowMs": 600000,
     "maxChars": 1500,
     "takeoverPauseMs": 43200000,
-    "ownerPerHour": 20
+    "ownerPerHour": 20,
+    "approvalWindowMs": 1800000,
+    "approvalConversationMs": 86400000
   },
   "counters": {
     "sentLastHour": 4,
@@ -886,7 +921,8 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
     "refusedLastHour": 2,
     "attemptsInWindow": 1,
     "failedInWindow": 0,
-    "ownerSentLastHour": 1
+    "ownerSentLastHour": 1,
+    "approvalsUsedLastHour": 0
   },
   "pausedChats": [
     { "chatJid": "5511999998888@s.whatsapp.net", "paused": true, "reason": "manual", "pausedUntil": null }
@@ -898,7 +934,8 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
 
 `enabled` is `WA_AUTOREPLY_ENABLED`; `paused` is the global switch, kept across restarts;
 `active` is both together. `owner` is the owner's chat, masked, or `null` when
-`WA_AUTOREPLY_OWNER_JID` is empty; `limits.ownerPerHour` and `counters.ownerSentLastHour`
+`WA_AUTOREPLY_OWNER_JID` is empty; `counters.approvalsUsedLastHour` counts the replies
+released by an owner approval in the last hour; `limits.ownerPerHour` and `counters.ownerSentLastHour`
 are its limit and use. `counters.attemptsInWindow` and `counters.failedInWindow` are the
 replies of the last 10 minutes and how many failed to send, what the automatic pause looks
 at. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
@@ -928,8 +965,8 @@ chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
 
 | Action | When | `detail` |
 |---|---|---|
-| `autoreply.sent` | a reply was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, and `owner: true` for a message to the owner's chat |
-| `autoreply.refused` | a reply was refused | `code`, and `scope` for `RATE_LIMITED` |
+| `autoreply.sent` | a reply was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, `owner: true` for a message to the owner's chat, and `consultFor` for a consultation, and `ownerApproval: true` with `ownerApprovalMessageId` for a reply the owner released |
+| `autoreply.refused` | a reply was refused | `code`, `scope` for `RATE_LIMITED` and `reason` when the refusal has one |
 | `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
 | `autoreply.resumed` | the mode or a chat was resumed | `scope` |
 | `autoreply.takeover` | a human started answering a chat | `messageId`, `source` (`whatsapp` for the phone or another device, `gate` for the dashboard or an agent), `agent`, `pausedUntil` |

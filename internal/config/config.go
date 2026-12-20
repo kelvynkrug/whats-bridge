@@ -89,6 +89,10 @@ type AutoReply struct {
 	// may write to it without a message to answer, up to OwnerPerHour an hour.
 	OwnerJID     string
 	OwnerPerHour int
+	// ApprovalWindow is how old the owner's /admin message may be to release a reply, and
+	// ApprovalConversation how recent the conversation with the person must be.
+	ApprovalWindow       time.Duration
+	ApprovalConversation time.Duration
 }
 
 var ownerJIDPattern = regexp.MustCompile(`^[0-9]{5,20}@(s\.whatsapp\.net|lid)$`)
@@ -302,6 +306,8 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 		{"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS", 20, 0, time.Second, &a.ChatMinInterval},
 		{"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS", 600, 1, time.Second, &a.InboundWindow},
 		{"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES", 720, 1, time.Minute, &a.TakeoverPause},
+		{"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES", 30, 1, time.Minute, &a.ApprovalWindow},
+		{"WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS", 24, 1, time.Hour, &a.ApprovalConversation},
 	}
 	for _, d := range durations {
 		n, err := intEnv(d.name, d.fallback, d.min)

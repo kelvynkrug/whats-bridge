@@ -89,6 +89,53 @@ what the inbound rule prevents. The owner is a person who already talks to the a
 inbound and never a takeover; a message from the account to the owner sent by a human (the
 phone, the dashboard) pauses the chat like any other.
 
+### Exception: a reply the owner approved (2026-12-20)
+
+The flow of a consultation is: the person writes, the bot answers "I will check with the
+team", asks the owner in the owner's chat, and the owner answers there with a message that
+starts with `/admin`. The final answer to the person then finds the chat already answered
+and is refused (`AUTOREPLY_NOT_INBOUND`, `AUTOREPLY_ALREADY_ANSWERED`), although the person
+is waiting for it.
+
+The consultation itself goes through `POST /auto/reply` to the owner's chat with an
+optional `consultForChat`, the client it is about. It is accepted only on a message to the
+owner's chat, must be a person's chat and never the owner, and is stored canonical in
+`autoreply_consults` in the same transaction as the send.
+
+`POST /auto/reply` takes an optional `ownerApprovalMessageId`. It skips the same three
+inbound checks for that one reply only when all of this holds:
+
+- an owner is configured, and the message exists, is in the owner's chat (the same set of
+  addresses as above, decided by the canonical chat), came from the owner (not from the
+  account), was not deleted nor edited, and its text starts with `/admin`;
+- the message is at most `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` old (30 by default) and at
+  most 5 minutes ahead of the daemon's clock;
+- the approval was not used yet. Each `/admin` message releases one reply in total;
+- the destination is not the owner's chat, and it is a conversation in progress: the person
+  wrote and the mode delivered a message to them in the last
+  `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS` (24 by default), so an approval never opens a
+  cold contact;
+- the owner was consulted about that destination: a consultation with `consultForChat`
+  equal to the canonical destination was delivered to the owner in the same window, is not
+  answered yet, and the `/admin` came after its delivery. The reply answers it, so one
+  consultation releases one reply too.
+
+The executor points at the approval and at the destination, but the destination must be a
+client about whom the owner was consulted. A `/admin` the owner wrote about one person
+cannot release a reply to another, and an old `/admin` cannot answer a newer question.
+
+Spending the approval and answering the consultation happen in the transaction that
+consumes the draft and inserts the send row: both are inserted or updated there, and a
+conflict rolls the whole confirm back with `AUTOREPLY_APPROVAL_USED`. There is no
+reservation, so a reply refused at any step before that (quiet hours, first contact, a
+missing quote, shutdown) leaves the approval untouched, and a crash cannot burn one. The
+uses live in `autoreply_approvals` and `autoreply_consults` and survive restarts.
+
+Every other rule still applies, and the reply is audited with `detail.ownerApproval: true`
+and the message id. The release comes from a message the owner typed on their own phone,
+which the executor cannot forge: it can only point at it. That keeps the human decision
+behind the exception, as the gate does for every other send.
+
 ## Consequences
 
 - A support bot can answer a number by itself, and the human can take over at any moment

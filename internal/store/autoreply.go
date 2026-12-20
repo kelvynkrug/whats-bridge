@@ -34,6 +34,86 @@ func (s *Store) InsertAutoReplyMessage(messageID, chatJID, sendID string, ts int
 	return err
 }
 
+// AutoReplyGrant is what an autoreply send records in the same transaction as its sends
+// row: the owner approval it spends and the consultation it resolves, or the client it
+// consults the owner about.
+type AutoReplyGrant struct {
+	ApprovalMessageID string `json:"approvalMessageId,omitempty"`
+	ConsultSendID     string `json:"consultSendId,omitempty"`
+	ConsultFor        string `json:"consultFor,omitempty"`
+}
+
+// ErrApprovalSpent means the approval was already used, or the consultation it answers was
+// already resolved, when the send tried to record it.
+var ErrApprovalSpent = errors.New("owner approval already used or consultation already resolved")
+
+func recordGrant(tx *sql.Tx, g AutoReplyGrant, r SendRecord) error {
+	if g.ApprovalMessageID != "" {
+		res, err := tx.Exec(`INSERT INTO autoreply_approvals (message_id, chat_jid, send_id, used_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(message_id) DO NOTHING`, g.ApprovalMessageID, r.ChatJID, r.SendID, r.StartedAt)
+		if err != nil {
+			return err
+		}
+		if n, err := changes(res); err != nil || n != 1 {
+			return errors.Join(err, ErrApprovalSpent)
+		}
+	}
+	if g.ConsultSendID != "" {
+		res, err := tx.Exec(`UPDATE autoreply_consults SET resolved_at = ?, resolved_by = ?
+         WHERE send_id = ? AND resolved_at IS NULL`, r.StartedAt, r.SendID, g.ConsultSendID)
+		if err != nil {
+			return err
+		}
+		if n, err := changes(res); err != nil || n != 1 {
+			return errors.Join(err, ErrApprovalSpent)
+		}
+	}
+	if g.ConsultFor != "" {
+		if _, err := tx.Exec(`INSERT INTO autoreply_consults (send_id, client_jid, created_at) VALUES (?, ?, ?)`,
+			r.SendID, g.ConsultFor, r.StartedAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// OwnerApprovalUsed reports whether the owner's approval message already released a reply.
+func (s *Store) OwnerApprovalUsed(messageID string) (bool, error) {
+	var n int
+	err := s.r.QueryRow(`SELECT COUNT(*) FROM autoreply_approvals WHERE message_id = ?`, messageID).Scan(&n)
+	return n > 0, err
+}
+
+// CountOwnerApprovalsSince counts the approvals used at or after sinceMs.
+func (s *Store) CountOwnerApprovalsSince(sinceMs int64) (int, error) {
+	var n int
+	err := s.r.QueryRow(`SELECT COUNT(*) FROM autoreply_approvals WHERE used_at >= ?`, sinceMs).Scan(&n)
+	return n, err
+}
+
+// OpenConsult is the newest unresolved consultation of the owner about clientJID that was
+// delivered at or after sinceMs and before beforeMs. It returns the consultation's send id,
+// empty when there is none.
+func (s *Store) OpenConsult(clientJID string, sinceMs, beforeMs int64) (string, error) {
+	var sendID string
+	err := s.r.QueryRow(`SELECT c.send_id FROM autoreply_consults c
+       JOIN autoreply_messages m ON m.send_id = c.send_id
+       WHERE c.client_jid = ? AND c.resolved_at IS NULL
+       GROUP BY c.send_id HAVING MIN(m.ts) >= ? AND MIN(m.ts) < ?
+       ORDER BY MIN(m.ts) DESC LIMIT 1`, clientJID, sinceMs, beforeMs).Scan(&sendID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return sendID, err
+}
+
+// LastInboundMessageAt is the newest message from the other person in chatJID, nil if none.
+func (s *Store) LastInboundMessageAt(chatJID string) (*int64, error) {
+	var ts *int64
+	err := s.r.QueryRow(`SELECT MAX(ts) FROM messages WHERE chat_jid = ? AND from_me = 0`, chatJID).Scan(&ts)
+	return ts, err
+}
+
 // IsAutoReplyMessage reports whether the autoreply mode sent the message.
 func (s *Store) IsAutoReplyMessage(messageID string) (bool, error) {
 	var n int

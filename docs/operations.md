@@ -226,6 +226,8 @@ with the mode on.
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | how long the mode stays out of a chat after a human answers in it |
 | `WA_AUTOREPLY_OWNER_JID` | empty | your own number (`<digits>@s.whatsapp.net` or `<digits>@lid`), which the mode may write to without a message to answer |
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages to that chat per hour, also counted in the limits above |
+| `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | how long your `/admin` message can release a reply |
+| `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS` | `24` | a released reply only goes to someone who wrote and was answered by the mode in this time |
 
 These limits are separate from the gate's: replies do not count in `WA_SENDS_PER_HOUR` and
 `WA_SENDS_PER_DAY`, and the gate's sends do not count in these. Everything else of the gate
@@ -254,6 +256,20 @@ limits are reached, the program cannot ask you anything either until they free u
 never a takeover. Answering from the account's phone in that chat is a takeover, as
 anywhere. `whats-bridge auto status` shows the owner, masked, and how many messages went to
 it in the last hour.
+
+**Releasing a reply.** When the program asked you about someone (it sends that question with
+`consultForChat`, the person's chat), answer in your chat with a message that starts with
+`/admin` (for example `/admin #1 you can tell them we will fix it`). The program then sends
+its answer to that person with the id of your message, and the daemon lets it through even
+though the person did not write again. Your message must be at most
+`WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` old, come after the question, and releases one reply
+only, to the person the question was about, who must be someone the mode is already talking
+to (they wrote and got an answer in the last `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`).
+Deleting or editing your `/admin` voids it: send a new one. Pauses, takeover, the blocklist,
+quiet hours and the limits still apply to that reply; if one of them refuses it, your
+message stays valid for another try. The approval is spent only together with the send
+itself, so a restart in the middle never burns it. `whats-bridge auto status` shows how many replies `/admin` released
+in the last hour.
 
 **Taking over a chat.** Answer from the phone (or the dashboard, or any agent through the
 gate) and the mode stays out of that chat for `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`, counted

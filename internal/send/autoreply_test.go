@@ -27,6 +27,9 @@ func autoConfig() config.AutoReply {
 		InboundWindow:   10 * time.Minute,
 		MaxChars:        1500,
 		TakeoverPause:   12 * time.Hour,
+
+		ApprovalWindow:       30 * time.Minute,
+		ApprovalConversation: 24 * time.Hour,
 	}
 }
 
@@ -349,7 +352,7 @@ func TestAutoReplySendsDoNotCountInTheGateLimits(t *testing.T) {
 
 func TestAutoReplyDraftOnlyConfirmsThroughTheMode(t *testing.T) {
 	e := newAutoEnv(t, nil)
-	d, err := e.gate.DraftAutoReply(context.Background(), customer, "oi", nil)
+	d, err := e.gate.DraftAutoReply(context.Background(), customer, "oi", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

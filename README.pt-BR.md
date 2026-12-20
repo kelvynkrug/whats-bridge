@@ -149,6 +149,7 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | depois que você responde a conversa, o modo fica fora dela por esse tempo |
 | `WA_AUTOREPLY_OWNER_JID` | vazio | o seu número, para o qual o modo pode escrever sem mensagem a responder (para te consultar) |
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | mensagens para o seu número por hora |
+| `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | por quanto tempo a sua mensagem `/admin` libera uma resposta a quem está esperando |
 
 **Retenção**
 
