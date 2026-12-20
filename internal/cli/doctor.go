@@ -54,6 +54,8 @@ type doctorInput struct {
 	TokenPath string
 	// TokenFromEnv is set when WA_BRIDGE_TOKEN overrides the token file.
 	TokenFromEnv bool
+	// AutoReplyTokenPath is the autoreply mode's token, checked only when it exists.
+	AutoReplyTokenPath string
 
 	FFmpegBin    string
 	WhisperBin   string
@@ -133,6 +135,16 @@ func doctorChecks(in doctorInput) []check {
 		add(levelWarn, fmt.Sprintf("token has mode %o (expected 600)", info.Mode().Perm()), "chmod 600 "+shellQuote(in.TokenPath))
 	} else {
 		add(levelOK, "API token present with mode 600", "")
+	}
+	if in.AutoReplyTokenPath != "" {
+		if info, err := in.Stat(in.AutoReplyTokenPath); err == nil {
+			if perm := info.Mode().Perm(); perm != 0o600 {
+				add(levelWarn, fmt.Sprintf("autoreply-token has mode %o (expected 600)", perm),
+					"chmod 600 "+shellQuote(in.AutoReplyTokenPath)+" (the daemon also fixes it at boot)")
+			} else {
+				add(levelOK, "autoreply token present with mode 600", "")
+			}
+		}
 	}
 
 	// Media tools.
@@ -231,19 +243,20 @@ func (a *app) cmdDoctor(args []string) error {
 	c := a.client(inst, token)
 
 	in := doctorInput{
-		Version:      a.version,
-		Executable:   exe,
-		GoVersion:    runtime.Version(),
-		Platform:     a.goos + "/" + runtime.GOARCH,
-		Home:         inst.Home,
-		Port:         inst.Port,
-		TokenPath:    inst.TokenPath,
-		TokenFromEnv: os.Getenv("WA_BRIDGE_TOKEN") != "",
-		FFmpegBin:    envOr("FFMPEG_BIN", "ffmpeg"),
-		WhisperBin:   envOr("WHISPER_BIN", "whisper-cli"),
-		WhisperModel: config.ExpandHome(envOr("WHISPER_MODEL", filepath.Join(inst.Home, "models", defaultModelFile))),
-		Stat:         os.Stat,
-		LookPath:     a.lookPath,
+		Version:            a.version,
+		Executable:         exe,
+		GoVersion:          runtime.Version(),
+		Platform:           a.goos + "/" + runtime.GOARCH,
+		Home:               inst.Home,
+		Port:               inst.Port,
+		TokenPath:          inst.TokenPath,
+		TokenFromEnv:       os.Getenv("WA_BRIDGE_TOKEN") != "",
+		AutoReplyTokenPath: filepath.Join(inst.Home, "autoreply-token"),
+		FFmpegBin:          envOr("FFMPEG_BIN", "ffmpeg"),
+		WhisperBin:         envOr("WHISPER_BIN", "whisper-cli"),
+		WhisperModel:       config.ExpandHome(envOr("WHISPER_MODEL", filepath.Join(inst.Home, "models", defaultModelFile))),
+		Stat:               os.Stat,
+		LookPath:           a.lookPath,
 	}
 	if h, err := c.health(ctx); err == nil {
 		in.Health = h

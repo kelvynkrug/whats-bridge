@@ -50,10 +50,11 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateDropRedundantMessages,
 	migrateMessageChanges,
 	migrateContactSavedName,
+	migrateAutoReply,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 7
+const SchemaLatest = 8
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -280,6 +281,34 @@ func migrateMessageChanges(tx *sql.Tx) error {
 // connect.
 func migrateContactSavedName(tx *sql.Tx) error {
 	return addColumnIfMissing(tx, "contacts", "saved_name", "TEXT")
+}
+
+// migrateAutoReply is step 8: sends.auto_reply (idempotent) and the tables of the
+// autoreply mode (ADR 0013). autoreply_messages lists the messages that left through it,
+// so a message from the account that is not there is a human taking over the chat.
+// autoreply_chats holds the manual pause of a chat and when it was last resumed;
+// autoreply_state is the single row of the global pause.
+func migrateAutoReply(tx *sql.Tx) error {
+	if err := addColumnIfMissing(tx, "sends", "auto_reply", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`
+      CREATE INDEX IF NOT EXISTS idx_sends_auto_started ON sends(auto_reply, started_at);
+
+      CREATE TABLE IF NOT EXISTS autoreply_messages (
+        message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, send_id TEXT NOT NULL,
+        ts INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_messages_chat ON autoreply_messages(chat_jid);
+
+      CREATE TABLE IF NOT EXISTS autoreply_chats (
+        chat_jid TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, paused_until INTEGER,
+        resumed_at INTEGER, updated_at INTEGER NOT NULL);
+
+      CREATE TABLE IF NOT EXISTS autoreply_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL, reason TEXT,
+        changed_at INTEGER NOT NULL);
+    `)
+	return err
 }
 
 // addColumnIfMissing adds a column to an existing table unless it is already there.

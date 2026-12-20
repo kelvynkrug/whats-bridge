@@ -1,0 +1,127 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+var autoReplyVars = []string{
+	"WA_BRIDGE_TOKEN", "WA_AUTOREPLY_ENABLED", "WA_AUTOREPLY_PER_HOUR", "WA_AUTOREPLY_PER_DAY",
+	"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS", "WA_AUTOREPLY_INBOUND_WINDOW_SECONDS",
+	"WA_AUTOREPLY_MAX_CHARS", "WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES",
+}
+
+func TestAutoReplyDefaultsOff(t *testing.T) {
+	_, instance := isolateEnv(t, autoReplyVars...)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := c.AutoReply
+	want := AutoReply{
+		TokenPath: filepath.Join(instance, "autoreply-token"), PerHour: 60, PerDay: 300,
+		ChatMinInterval: 20 * time.Second, InboundWindow: 10 * time.Minute, MaxChars: 1500, TakeoverPause: 12 * time.Hour,
+	}
+	if a != want {
+		t.Fatalf("got %+v\nwant %+v", a, want)
+	}
+	if _, err := os.Stat(a.TokenPath); !os.IsNotExist(err) {
+		t.Fatalf("a disabled mode created its token: %v", err)
+	}
+}
+
+func TestAutoReplyTokenIsCreatedWhenEnabled(t *testing.T) {
+	isolateEnv(t, autoReplyVars...)
+	t.Setenv("WA_AUTOREPLY_ENABLED", "true")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.AutoReply.Token) < 40 || c.AutoReply.Token == c.Token {
+		t.Fatalf("token %q (API %q)", c.AutoReply.Token, c.Token)
+	}
+	info, err := os.Stat(c.AutoReply.TokenPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("autoreply token mode = %o, want 600", perm)
+	}
+
+	again, err := Load()
+	if err != nil || again.AutoReply.Token != c.AutoReply.Token {
+		t.Fatalf("second load: %v", err)
+	}
+	t.Setenv("WA_AUTOREPLY_ENABLED", "false")
+	off, err := Load()
+	if err != nil || off.AutoReply.Enabled || off.AutoReply.Token != c.AutoReply.Token {
+		t.Fatalf("a disabled mode still reads its token, to answer AUTOREPLY_DISABLED: %+v %v", off.AutoReply, err)
+	}
+}
+
+func TestAutoReplyTokenMustDifferFromTheAPIToken(t *testing.T) {
+	_, instance := isolateEnv(t, autoReplyVars...)
+	t.Setenv("WA_BRIDGE_TOKEN", "same")
+	writeTestFile(t, filepath.Join(instance, "autoreply-token"), "same\n")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "autoreply-token") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAutoReplyRejectsInvalidValues(t *testing.T) {
+	cases := map[string]string{
+		"WA_AUTOREPLY_ENABLED":                   "maybe",
+		"WA_AUTOREPLY_PER_HOUR":                  "0",
+		"WA_AUTOREPLY_PER_DAY":                   "-1",
+		"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS": "-1",
+		"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS":    "0",
+		"WA_AUTOREPLY_MAX_CHARS":                 "x",
+		"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES":    "0",
+	}
+	for name, value := range cases {
+		t.Run(name, func(t *testing.T) {
+			isolateEnv(t, autoReplyVars...)
+			t.Setenv(name, value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("err = %v, want an error naming %s", err, name)
+			}
+		})
+	}
+	isolateEnv(t, autoReplyVars...)
+	t.Setenv("WA_AUTOREPLY_PER_HOUR", "100")
+	t.Setenv("WA_AUTOREPLY_PER_DAY", "50")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "WA_AUTOREPLY_PER_DAY") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAutoReplyTokenModeIsFixed(t *testing.T) {
+	_, instance := isolateEnv(t, autoReplyVars...)
+	path := filepath.Join(instance, "autoreply-token")
+	writeTestFile(t, path, "auto-secret\n")
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("mode %o, want 600", perm)
+	}
+	if c.AutoReply.Token != "auto-secret" || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "mode 644") ||
+		strings.Contains(c.Warnings[0], "auto-secret") {
+		t.Fatalf("token %q warnings %q", c.AutoReply.Token, c.Warnings)
+	}
+	again, err := Load()
+	if err != nil || len(again.Warnings) != 0 {
+		t.Fatalf("second load warnings %q %v", again.Warnings, err)
+	}
+}

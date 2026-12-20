@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -165,6 +166,8 @@ type draftPayload struct {
 	Mentions        []ResolvedMention    `json:"mentions"`
 	Warnings        []domain.SendWarning `json:"warnings"`
 	EstimatedDelay  int64                `json:"estimatedDelayMs"`
+	// AutoReply marks a draft of the autoreply mode: only ConfirmAutoReply confirms it.
+	AutoReply bool `json:"autoReply,omitempty"`
 }
 
 func (p draftPayload) action() domain.DraftAction {
@@ -182,6 +185,8 @@ func (p draftPayload) hasWarning(w domain.SendWarning) bool {
 // delay immediately.
 type runningSend struct {
 	cancel context.CancelCauseFunc
+	chat   string
+	auto   bool
 }
 
 // quotaCheck is the WhatsApp side of the first-contact limits, fetched before taking the
@@ -226,6 +231,8 @@ type Gate struct {
 	// quotaMu protects quotaState, the result of the last quota query.
 	quotaMu    sync.Mutex
 	quotaState string
+
+	observer atomic.Pointer[Observer]
 }
 
 // NewGate builds the gate.
@@ -373,20 +380,25 @@ func (g *Gate) fetchQuota(ctx context.Context) quotaCheck {
 // they only keep the patterns that draw attention out of the way (bursts, high volume,
 // new conversations in a row). The per-chat interval only applies at confirm time: at
 // draft time it would block the agent while the human reads. Call with g.mu held.
-func (g *Gate) exceededLimit(jid string, firstContact bool, now int64, confirm bool, qc quotaCheck) (*apperr.Error, error) {
+//
+// A send of the autoreply mode (auto) skips the hourly and daily limits: that mode checks
+// its own before drafting (ADR 0013). Everything else holds for it.
+func (g *Gate) exceededLimit(jid string, firstContact bool, now int64, confirm, auto bool, qc quotaCheck) (*apperr.Error, error) {
 	perHour, perDay, newPerDay := g.cfg.SendsPerHour, g.cfg.SendsPerDay, g.cfg.NewContactsPerDay
-	n, err := g.store.CountSendsSince(now - oneHourMs)
-	if err != nil {
-		return nil, err
-	}
-	if n >= perHour {
-		return rateLimited(ScopeHour, fmt.Sprintf("limit of %d sends per hour reached", perHour), nil), nil
-	}
-	if n, err = g.store.CountSendsSince(now - oneDayMs); err != nil {
-		return nil, err
-	}
-	if n >= perDay {
-		return rateLimited(ScopeDay, fmt.Sprintf("limit of %d sends per day reached", perDay), nil), nil
+	if !auto {
+		n, err := g.store.CountSendsSince(now - oneHourMs)
+		if err != nil {
+			return nil, err
+		}
+		if n >= perHour {
+			return rateLimited(ScopeHour, fmt.Sprintf("limit of %d sends per hour reached", perHour), nil), nil
+		}
+		if n, err = g.store.CountSendsSince(now - oneDayMs); err != nil {
+			return nil, err
+		}
+		if n >= perDay {
+			return rateLimited(ScopeDay, fmt.Sprintf("limit of %d sends per day reached", perDay), nil), nil
+		}
 	}
 	if minInterval := g.cfg.ChatMinInterval.Milliseconds(); confirm && minInterval > 0 {
 		last, err := g.store.LastSendToChatAt(jid)
@@ -402,7 +414,8 @@ func (g *Gate) exceededLimit(jid string, firstContact bool, now int64, confirm b
 	if !firstContact {
 		return nil, nil
 	}
-	if n, err = g.store.CountFirstContactSendsSince(now - oneDayMs); err != nil {
+	n, err := g.store.CountFirstContactSendsSince(now - oneDayMs)
+	if err != nil {
 		return nil, err
 	}
 	if n >= newPerDay {
@@ -703,11 +716,11 @@ func (g *Gate) assertNoPendingDraft(jid string, now int64) error {
 
 // draftSlot runs the locked part of a send draft: one active draft per chat and the
 // volume limits.
-func (g *Gate) draftSlot(jid string, firstContact bool, now int64, qc quotaCheck) error {
+func (g *Gate) draftSlot(jid string, firstContact, auto bool, now int64, qc quotaCheck) error {
 	if err := g.assertNoPendingDraft(jid, now); err != nil {
 		return err
 	}
-	limit, err := g.exceededLimit(jid, firstContact, now, false, qc)
+	limit, err := g.exceededLimit(jid, firstContact, now, false, auto, qc)
 	if err != nil {
 		return err
 	}
@@ -727,6 +740,10 @@ func (g *Gate) auditBlocked(traceID, agent, jid string, now int64, detail map[st
 // Draft creates a send draft: it resolves the destination, checks the blocklist and the
 // limits and builds the preview the human approves. Nothing is sent.
 func (g *Gate) Draft(ctx context.Context, in domain.DraftInput, agent string) (domain.SendDraft, error) {
+	return g.draft(ctx, in, agent, false)
+}
+
+func (g *Gate) draft(ctx context.Context, in domain.DraftInput, agent string, auto bool) (domain.SendDraft, error) {
 	traceID := traceOf(ctx)
 	now := g.nowMs()
 
@@ -775,7 +792,7 @@ func (g *Gate) Draft(ctx context.Context, in domain.DraftInput, agent string) (d
 	// fails before the quote and mention checks (and their network call).
 	// The checks run again, under the same lock as the insert, right before inserting.
 	g.mu.Lock()
-	err = g.draftSlot(jid, firstContact, now, qc)
+	err = g.draftSlot(jid, firstContact, auto, now, qc)
 	g.mu.Unlock()
 	if err != nil {
 		return domain.SendDraft{}, err
@@ -862,14 +879,18 @@ func (g *Gate) Draft(ctx context.Context, in domain.DraftInput, agent string) (d
 		Mentions:       mentions,
 		Warnings:       warnings,
 		EstimatedDelay: plan.TotalMs,
+		AutoReply:      auto,
 	}
 	if err := g.insertDraft(token, jid, payload, agent, traceID, now, expiresAt, func() error {
-		return g.draftSlot(jid, firstContact, now, qc)
+		return g.draftSlot(jid, firstContact, auto, now, qc)
 	}); err != nil {
 		return domain.SendDraft{}, err
 	}
 
 	detail := map[string]any{"draftId": DraftIDFor(token), "warnings": warnings, "bubbles": len(bubbles)}
+	if auto {
+		detail["autoReply"] = true
+	}
 	if len(mentions) > 0 {
 		jids := make([]string, len(mentions))
 		for i, m := range mentions {
@@ -1027,11 +1048,12 @@ func (g *Gate) CheckNotBlocked(ctx context.Context, jid, agent, stage string) er
 // returns right away: the human delay never blocks the response. ctx is the request
 // context; the send runs on its own context, cancelable by Cancel and Shutdown.
 func (g *Gate) Confirm(ctx context.Context, token string, urgent bool, acknowledge []string, agent string) (string, int64, error) {
-	return g.confirm(ctx, token, urgent, acknowledge, agent, nil)
+	return g.confirm(ctx, token, urgent, acknowledge, agent, nil, false)
 }
 
-// confirm is Confirm; approval is added to the detail of the audit event.
-func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowledge []string, agent string, approval map[string]any) (string, int64, error) {
+// confirm is Confirm; approval is added to the detail of the audit event. auto is true
+// only for ConfirmAutoReply, and a draft of the autoreply mode confirms only that way.
+func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowledge []string, agent string, approval map[string]any, auto bool) (string, int64, error) {
 	traceID := traceOf(ctx)
 
 	// The quota query is a network call: it runs before the mutex, only for first
@@ -1063,6 +1085,9 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 	if err := assertDraftAction(payload, domain.ActionSend); err != nil {
 		return "", 0, err
 	}
+	if payload.AutoReply != auto {
+		return "", 0, apperr.NotFound("DRAFT_NOT_FOUND", "confirmation token not found")
+	}
 	jid := payload.ChatJID
 	if err := g.assertNotBlocked(ctx, jid, agent, traceID, now); err != nil {
 		return "", 0, err
@@ -1091,7 +1116,7 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 	// confirm them all. The confirm is where the message really goes out, so it is where
 	// the limit has to hold. The mutex makes the count and the insert below atomic.
 	firstContact := payload.hasWarning(domain.WarnNeverContacted)
-	limit, err := g.exceededLimit(jid, firstContact, now, true, qc)
+	limit, err := g.exceededLimit(jid, firstContact, now, true, auto, qc)
 	if err != nil {
 		return "", 0, err
 	}
@@ -1120,6 +1145,7 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 		BubblesSent:    domain.Ptr(0),
 		MessageIDsJSON: domain.Ptr("[]"),
 		FirstContact:   firstContact,
+		AutoReply:      auto,
 	})
 	if err != nil {
 		return "", 0, err
@@ -1130,7 +1156,7 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 
 	sendCtx, cancel := context.WithCancelCause(logx.WithTraceID(context.Background(), traceID))
 	g.runMu.Lock()
-	g.running[sendID] = &runningSend{cancel: cancel}
+	g.running[sendID] = &runningSend{cancel: cancel, chat: jid, auto: auto}
 	g.runMu.Unlock()
 
 	detail := map[string]any{"sendId": sendID}

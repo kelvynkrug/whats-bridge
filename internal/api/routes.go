@@ -69,6 +69,12 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/metrics/summary", s.metricsSummary)
 	handle("GET", "/metrics/calls", s.metricsCalls)
 	handle("GET", "/metrics/audit", s.metricsAudit)
+	handle("POST", autoReplyPath, s.autoReply)
+	handle("GET", "/auto", s.autoStatus)
+	handle("POST", "/auto/pause", s.autoSwitch(true))
+	handle("POST", "/auto/resume", s.autoSwitch(false))
+	handle("POST", "/auto/chats/:jid/pause", s.autoChatPause)
+	handle("POST", "/auto/chats/:jid/resume", s.autoChatResume)
 
 	// The dashboard: /dashboard redirects to /dashboard/ (the URL a human types), the
 	// rest are static files.

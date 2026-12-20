@@ -377,6 +377,11 @@ const (
 	AuditSessionLost       AuditAction = "session.lost"
 	AuditAliasSet          AuditAction = "alias.set"
 	AuditProfileChanged    AuditAction = "profile.changed"
+	AuditAutoReplySent     AuditAction = "autoreply.sent"
+	AuditAutoReplyRefused  AuditAction = "autoreply.refused"
+	AuditAutoReplyPaused   AuditAction = "autoreply.paused"
+	AuditAutoReplyResumed  AuditAction = "autoreply.resumed"
+	AuditAutoReplyTakeover AuditAction = "autoreply.takeover"
 )
 
 // AuditEvent is an append-only audit record. Every send leaves one.
@@ -541,4 +546,54 @@ type ProfileDraft struct {
 // ProfileChangeDone is the result of a confirmed profile draft.
 type ProfileChangeDone struct {
 	Changed []string `json:"changed"`
+}
+
+// AutoReplyInput is the body of POST /auto/reply.
+type AutoReplyInput struct {
+	ChatJID          string  `json:"chatJid"`
+	Text             string  `json:"text"`
+	ReplyToMessageID *string `json:"replyToMessageId,omitempty"`
+}
+
+// AutoReplyLimits are the autoreply mode's limits, as configured.
+type AutoReplyLimits struct {
+	PerHour           int   `json:"perHour"`
+	PerDay            int   `json:"perDay"`
+	ChatMinIntervalMs int64 `json:"chatMinIntervalMs"`
+	InboundWindowMs   int64 `json:"inboundWindowMs"`
+	MaxChars          int   `json:"maxChars"`
+	TakeoverPauseMs   int64 `json:"takeoverPauseMs"`
+}
+
+// AutoReplyCounters count the autoreply mode's recent activity.
+type AutoReplyCounters struct {
+	SentLastHour int `json:"sentLastHour"`
+	SentLastDay  int `json:"sentLastDay"`
+	// RefusedLastHour counts the replies refused by a policy in the last hour.
+	RefusedLastHour int `json:"refusedLastHour"`
+	// AttemptsInWindow and FailedInWindow are what the automatic pause looks at.
+	AttemptsInWindow int `json:"attemptsInWindow"`
+	FailedInWindow   int `json:"failedInWindow"`
+}
+
+// AutoReplyChatView is the autoreply state of one chat.
+type AutoReplyChatView struct {
+	ChatJID string `json:"chatJid"`
+	Paused  bool   `json:"paused"`
+	// Reason is "manual" or "takeover" while paused, null otherwise.
+	Reason      *string `json:"reason"`
+	PausedUntil *int64  `json:"pausedUntil"`
+}
+
+// AutoReplyStatus is GET /auto.
+type AutoReplyStatus struct {
+	// Enabled is WA_AUTOREPLY_ENABLED; Paused is the global switch, kept across restarts.
+	Enabled      bool                `json:"enabled"`
+	Paused       bool                `json:"paused"`
+	PausedReason *string             `json:"pausedReason"`
+	ChangedAt    *int64              `json:"changedAt"`
+	Active       bool                `json:"active"`
+	Limits       AutoReplyLimits     `json:"limits"`
+	Counters     AutoReplyCounters   `json:"counters"`
+	PausedChats  []AutoReplyChatView `json:"pausedChats"`
 }

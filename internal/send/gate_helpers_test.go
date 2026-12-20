@@ -40,6 +40,8 @@ type fakeConn struct {
 	profileFail  string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
+	// record, when set, stores each sent text like the real connection does.
+	record func(chatJID, id, text string)
 }
 
 func (f *fakeConn) BuildQuoted(messageID string) (*whatsapp.QuoteRef, error) {
@@ -52,7 +54,7 @@ func (f *fakeConn) ContextInfo(_ *whatsapp.QuoteRef, _ string, _ []string) *waE2
 	return &waE2E.ContextInfo{}
 }
 
-func (f *fakeConn) SendText(_ context.Context, _ string, text string, quoted *whatsapp.QuoteRef, mentions []string) (string, error) {
+func (f *fakeConn) SendText(_ context.Context, chatJID string, text string, quoted *whatsapp.QuoteRef, mentions []string) (string, error) {
 	f.mu.Lock()
 	if f.sendErr != nil {
 		err := f.sendErr
@@ -64,8 +66,11 @@ func (f *fakeConn) SendText(_ context.Context, _ string, text string, quoted *wh
 	f.textMentions = append(f.textMentions, mentions)
 	f.textQuoted = append(f.textQuoted, quoted != nil)
 	id := fmt.Sprintf("id-%d", len(f.texts))
-	ch := f.sendStarted
+	ch, record := f.sendStarted, f.record
 	f.mu.Unlock()
+	if record != nil {
+		record(chatJID, id, text)
+	}
 	if ch != nil {
 		ch <- text
 	}

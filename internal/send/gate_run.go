@@ -19,6 +19,9 @@ import (
 type sendProgress struct {
 	g      *Gate
 	sendID string
+	chat   string
+	agent  string
+	auto   bool
 	ids    []string
 }
 
@@ -34,6 +37,15 @@ func (p *sendProgress) stage(s domain.SendStage) {
 func (p *sendProgress) sent(id string) {
 	p.ids = append(p.ids, id)
 	p.update(store.UpdateSendOptions{BubblesSent: domain.Ptr(len(p.ids)), MessageIDsJSON: p.idsJSON()})
+	now := p.g.nowMs()
+	if p.auto {
+		if err := p.g.store.InsertAutoReplyMessage(id, p.chat, p.sendID, now); err != nil {
+			p.g.log.Error("failed to record autoreply message", "sendId", p.sendID, "error", err)
+		}
+	}
+	if o := p.g.observe(); o != nil {
+		o.MessageSent(SentMessage{SendID: p.sendID, ChatJID: p.chat, MessageID: id, Agent: p.agent, AutoReply: p.auto, TS: now})
+	}
 }
 
 func (p *sendProgress) update(patch store.UpdateSendOptions) {
@@ -53,16 +65,22 @@ func opContext(sendCtx context.Context) (context.Context, context.CancelFunc) {
 // and records the stage as it goes. It runs in its own goroutine.
 func (g *Gate) runSend(ctx context.Context, sendID, jid string, payload draftPayload, agent, traceID string) {
 	defer g.wg.Done()
-	prog := &sendProgress{g: g, sendID: sendID, ids: []string{}}
+	prog := &sendProgress{g: g, sendID: sendID, chat: jid, agent: agent, auto: payload.AutoReply, ids: []string{}}
 	var err error
+	held := false
 	if g.waitTurn(ctx, jid) {
 		err = g.executeSend(ctx, prog, jid, payload)
 		g.endTurn(jid, len(prog.ids) > 0)
 	}
+	if errors.Is(err, errAutoReplyHeld) {
+		err, held = nil, true
+	}
 
 	finishedAt := g.nowMs()
+	final := domain.StageDone
 	switch {
 	case err != nil:
+		final = domain.StageFailed
 		prog.update(store.UpdateSendOptions{
 			Stage: domain.Ptr(string(domain.StageFailed)), FinishedAt: &finishedAt, MessageIDsJSON: prog.idsJSON(),
 		})
@@ -72,14 +90,18 @@ func (g *Gate) runSend(ctx context.Context, sendID, jid string, payload draftPay
 			ChatJID: domain.Ptr(jid), Outcome: domain.CallError,
 			Detail: map[string]any{"sendId": sendID, "error": err.Error()},
 		})
-	case ctx.Err() != nil:
+	case ctx.Err() != nil || held:
+		final = domain.StageCancelled
 		prog.update(store.UpdateSendOptions{
 			Stage: domain.Ptr(string(domain.StageCancelled)), FinishedAt: &finishedAt,
 			Cancelled: domain.Ptr(true), MessageIDsJSON: prog.idsJSON(),
 		})
 		detail := map[string]any{"sendId": sendID, "sent": len(prog.ids)}
-		if errors.Is(context.Cause(ctx), errShutdown) {
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, errShutdown):
 			detail["reason"] = "shutdown"
+		case held || errors.Is(cause, errAutoReplyHeld):
+			detail["reason"] = "autoreply_held"
 		}
 		g.record(domain.AuditEvent{
 			TS: finishedAt, TraceID: traceID, Agent: agent, Action: domain.AuditSendCancelled,
@@ -102,6 +124,10 @@ func (g *Gate) runSend(ctx context.Context, sendID, jid string, payload draftPay
 		delete(g.running, sendID)
 	}
 	g.runMu.Unlock()
+
+	if o := g.observe(); o != nil {
+		o.SendFinished(FinishedSend{SendID: sendID, ChatJID: jid, AutoReply: payload.AutoReply, Stage: final})
+	}
 
 	// Every send, including one that failed halfway, ends by telling WhatsApp the device
 	// is offline again: sending marks it in use, and then the phone stops notifying.
@@ -158,6 +184,9 @@ func (g *Gate) executeSend(ctx context.Context, prog *sendProgress, jid string, 
 	if ctx.Err() != nil {
 		return nil
 	}
+	if payload.AutoReply && !g.allowAuto(jid) {
+		return errAutoReplyHeld
+	}
 	prog.stage(domain.StageReading)
 
 	// The quote only goes on the FIRST message of the send. Quoting the same message on
@@ -199,6 +228,9 @@ func (g *Gate) executeSend(ctx context.Context, prog *sendProgress, jid string, 
 	_, err := ExecutePlan(ctx, plan, PlanIO{
 		Presence: g.typingPresence(ctx, jid),
 		Send: func(bubble string) (string, error) {
+			if payload.AutoReply && len(prog.ids) == 0 && !g.allowAuto(jid) {
+				return "", errAutoReplyHeld
+			}
 			prog.stage(domain.StageSending)
 			opCtx, cancel := opContext(ctx)
 			defer cancel()

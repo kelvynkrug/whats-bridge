@@ -34,6 +34,11 @@ The token is generated on first boot in `$WA_BRIDGE_HOME/token` (mode `600`), or
 `WA_BRIDGE_TOKEN`. `whats-bridge token` prints it. It is compared in constant time. A
 missing or wrong token is `401 UNAUTHORIZED`.
 
+The [autoreply mode](#autoreply) has a token of its own, in
+`$WA_BRIDGE_HOME/autoreply-token`. It is accepted only on `POST /auto/reply`, and that route
+accepts nothing else: the API token there is `403 AUTOREPLY_TOKEN_REQUIRED`, and the
+autoreply token on any other route is `403 AUTOREPLY_TOKEN_NOT_ALLOWED`.
+
 Never put the token in a URL.
 
 ### Request headers
@@ -89,6 +94,8 @@ versions; do not parse it. `detail` is present only for some codes.
 | `MENTION_NOT_GROUP_CHAT` | 400 | `/send/draft` | `mentions` in a one-to-one chat |
 | `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
 | `UNAUTHORIZED` | 401 | any route | token missing or wrong |
+| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply` | called with the API token; the route takes only the autoreply token |
+| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply` | called with the autoreply token |
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
 | `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown `sendId`, or unknown route |
@@ -107,12 +114,14 @@ versions; do not parse it. `detail` is present only for some codes.
 | `DELETE_WINDOW_EXPIRED` | 409 | delete | more than 2 days since the message was sent |
 | `WRONG_DRAFT_ACTION` | 409 | confirms | the draft belongs to another action. `detail.action` says which; the draft stays valid |
 | `CONFIRMATION_REQUIRED` | 428 | `/send/confirm`, `/gate/drafts/:id/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
-| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs` |
+| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm`, `/auto/reply` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs`. On `/auto/reply` the mode's own limits add `auto_hour`, `auto_day` and `auto_chat`, all with `detail.retryAfterMs` |
 | `TOO_MANY_STREAMS` | 429 | `/events` | 20 event streams are already open |
 | `PROFILE_CHANGE_FAILED` | 502 | `/profile/confirm` | WhatsApp refused one field. `detail.failed` names it; `detail.changed` lists the fields already applied |
 | `INTERNAL` | 500 | any route | unexpected failure, including WhatsApp not connected. Details are in the log under the `X-Trace-Id` |
 | `GROUP_NOT_SYNCED` | 503 | `/send/draft` | the member list of the group could not be fetched yet; try again shortly |
 | `SHUTTING_DOWN` | 503 | `/send/confirm`, `/send/edit/confirm`, `/send/delete/confirm`, `/gate/drafts/:id/confirm` | the daemon is stopping and takes no new sends; confirm again after it is back (the token stays valid until it expires) |
+
+The codes of the autoreply mode are listed in [its section](#autoreply).
 
 How a client should react to the gate errors (ask the human on ambiguity, never retry
 `RATE_LIMITED` in a loop, retry `chat` once after `retryAfterMs` with the same token) is
@@ -168,6 +177,12 @@ problem is in `MediaArtifact.error`:
 | POST | `/gate/drafts/:id/confirm` | `{ urgent?, acknowledge? }` | `{ sendId, etaMs }` |
 | GET | `/status` | | `StatusSnapshot` |
 | GET | `/instances` | | `{ instances: InstanceView[] }` |
+| POST | `/auto/reply` | `{ chatJid, text, replyToMessageId? }` | `{ sendId, etaMs }` (autoreply token only) |
+| GET | `/auto` | `?chat=<jid>` | `AutoReplyStatus` with `chat` |
+| POST | `/auto/pause` | | `AutoReplyStatus` |
+| POST | `/auto/resume` | | `AutoReplyStatus` |
+| POST | `/auto/chats/:jid/pause` | `{ minutes? }` | `{ chat: AutoReplyChatView }` |
+| POST | `/auto/chats/:jid/resume` | | `{ chat: AutoReplyChatView }` |
 | GET | `/dashboard` | | dashboard (static HTML, no token) |
 
 ## Session
@@ -770,6 +785,142 @@ files are served without a token, because a browser cannot attach a header to a 
 navigation; they contain no data. The dashboard cannot be framed (see
 [response headers](#response-headers)). Every data route the dashboard calls still requires the
 token, which the dashboard asks for once and keeps in the browser.
+
+## Autoreply
+
+The autoreply mode lets a trusted local executor answer a person's chat without a human
+approving each message ([ADR 0013](adr/0013-autoreply-mode-for-a-trusted-executor.md)). It
+is off unless the daemon runs with `WA_AUTOREPLY_ENABLED=true`. No MCP tool reaches it. How
+to turn it on and where the token lives is in [`operations.md`](operations.md#autoreply-mode).
+
+### POST /auto/reply
+
+Takes only the autoreply token (`$WA_BRIDGE_HOME/autoreply-token`). Calls are recorded in
+the metrics and audit under the agent `autoreply`, whatever `X-WA-Agent` says. The name is
+reserved: a call with the API token and `X-WA-Agent: autoreply` is recorded as `unknown`.
+
+```json
+{ "chatJid": "5511999998888@s.whatsapp.net", "text": "Hi! The link is in the app menu", "replyToMessageId": "3EB0C767D82B4A3F1E9A" }
+```
+
+`chatJid` is a phone JID or a LID; a phone JID is moved to the LID the chat is stored
+under, when known. `text` is sent as is, split into bubbles like any send.
+`replyToMessageId`, optional, quotes a message of the same chat. Any other field (such as
+`mediaPath` or `mentions`) is `400 VALIDATION`: the mode only sends text.
+
+Response, like `/send/confirm`: `{ "sendId": "Zr1k0c8fQ2mW", "etaMs": 9400 }`. The send runs
+in the background; follow it with `GET /gate` or cancel it with `POST /send/cancel` and the
+API token.
+
+The checks run in this order, and each refusal leaves an `autoreply.refused` audit event
+with its code:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `AUTOREPLY_DISABLED` | 409 | the daemon runs without `WA_AUTOREPLY_ENABLED=true` |
+| `AUTOREPLY_PAUSED` | 409 | the mode is paused (`whats-bridge auto off`, or by itself after send failures). `detail.reason` is `manual` or `send_failures`, `detail.changedAt` when |
+| `AUTOREPLY_NOT_DIRECT_CHAT` | 400 | `chatJid` is a group, status, broadcast or channel. A malformed JID or one with a device suffix is `VALIDATION` |
+| `AUTOREPLY_TEXT_EMPTY` | 400 | `text` is blank |
+| `AUTOREPLY_TEXT_TOO_LONG` | 400 | more characters than `WA_AUTOREPLY_MAX_CHARS`. `detail.chars` and `detail.maxChars` |
+| `AUTOREPLY_BLOCKED` | 403 | the chat is on the blocklist |
+| `AUTOREPLY_CHAT_PAUSED` | 409 | the chat was paused by hand. `detail.pausedUntil`, `null` until resumed |
+| `AUTOREPLY_TAKEOVER` | 409 | a human answered the chat: a message from the account that the mode did not send, in the last `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`. `detail.pausedUntil` is that message plus the pause |
+| `AUTOREPLY_NOT_INBOUND` | 409 | the chat has no messages, or its latest message is from the account (the mode already answered) |
+| `AUTOREPLY_INBOUND_STALE` | 409 | the latest message is from the other person but older than `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS`. `detail.ageMs` and `detail.windowMs` |
+| `AUTOREPLY_ALREADY_ANSWERED` | 409 | a reply of the mode to this chat is still queued or sending, or the mode already delivered a message after the latest one from the other person. A failed or cancelled reply that delivered nothing does not count |
+| `AUTOREPLY_REPLY_NOT_FOUND` | 404 | `replyToMessageId` does not exist |
+| `AUTOREPLY_REPLY_WRONG_CHAT` | 409 | `replyToMessageId` belongs to another chat |
+| `RATE_LIMITED` | 429 | `detail.scope` `auto_hour` (`WA_AUTOREPLY_PER_HOUR`), `auto_day` (`WA_AUTOREPLY_PER_DAY`) or `auto_chat` (`WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS`), with `detail.retryAfterMs` |
+| `AUTOREPLY_NEW_CONTACT` | 409 | the gate sees the chat as a first contact (`NEVER_CONTACTED`); the draft is discarded |
+| `AUTOREPLY_QUIET_HOURS` | 409 | inside `WA_QUIET_HOURS`; the draft is discarded |
+
+The reply then goes through the gate as a draft and a confirm under the agent `autoreply`,
+so the gate's own errors can still come back, and are audited the same way: `BLOCKED`,
+`DRAFT_ALREADY_PENDING` (a human has a draft open for that chat), `RATE_LIMITED` with
+`chat` (`WA_CHAT_MIN_INTERVAL_SECONDS`), `new_contacts` or `whatsapp_quota`, and
+`SHUTTING_DOWN`. The gate's `hour` and `day` limits do not apply to the mode, and the mode's
+sends do not count in them (nor in `sendsLastHour` of `GET /gate`). A draft of the mode is
+never confirmable through `/send/confirm` or `/gate/drafts/:id/confirm`.
+
+A reply that waits in the queue (behind another send, or in the gap between recipients) is
+checked again right before its first message goes out: if the mode or the chat was paused,
+or a human took the chat over meanwhile, it ends `cancelled` with nothing sent, and the
+`send.cancelled` audit event has `detail.reason: "autoreply_held"`. Pausing the mode (by
+hand or by itself), pausing a chat and a takeover also cancel at once the replies already
+running in their scope, like `POST /send/cancel`: a bubble on its way still arrives,
+nothing after it does. `autoreply.paused` reports how many in `detail.cancelled`.
+
+### GET /auto
+
+The state of the mode, with the API token. `?chat=<jid>` adds the state of that chat.
+
+```json
+{
+  "enabled": true,
+  "paused": false,
+  "pausedReason": null,
+  "changedAt": 1765400000000,
+  "active": true,
+  "limits": {
+    "perHour": 60,
+    "perDay": 300,
+    "chatMinIntervalMs": 20000,
+    "inboundWindowMs": 600000,
+    "maxChars": 1500,
+    "takeoverPauseMs": 43200000
+  },
+  "counters": {
+    "sentLastHour": 4,
+    "sentLastDay": 31,
+    "refusedLastHour": 2,
+    "attemptsInWindow": 1,
+    "failedInWindow": 0
+  },
+  "pausedChats": [
+    { "chatJid": "5511999998888@s.whatsapp.net", "paused": true, "reason": "manual", "pausedUntil": null }
+  ],
+  "chat": null
+}
+```
+
+`enabled` is `WA_AUTOREPLY_ENABLED`; `paused` is the global switch, kept across restarts;
+`active` is both together. `counters.attemptsInWindow` and `counters.failedInWindow` are the
+replies of the last 10 minutes and how many failed to send, what the automatic pause looks
+at. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
+(`{ chatJid, paused, reason, pausedUntil }`, `reason` being `manual`, `takeover` or `null`),
+or `null` without `?chat=`.
+
+### POST /auto/pause and /auto/resume
+
+The global switch, with the API token. Both answer like `GET /auto` and leave an
+`autoreply.paused` or `autoreply.resumed` audit event. Resuming a daemon that runs without
+`WA_AUTOREPLY_ENABLED=true` is `409 AUTOREPLY_DISABLED`. Pausing always works.
+
+The mode also pauses itself, with `pausedReason: "send_failures"`, when at least 5 replies
+started in the last 10 minutes and more than 20% of them failed to send. Refusals do not
+count. It stays paused until resumed.
+
+### POST /auto/chats/:jid/pause and /auto/chats/:jid/resume
+
+Pauses or resumes the mode in one chat, with the API token. The pause takes an optional
+`{ "minutes": 60 }` (1 to 525600); without it the chat stays paused until resumed. Resuming
+also ends a takeover: only messages from a human after the resume pause the chat again. Both
+answer `{ "chat": AutoReplyChatView }` and leave an `autoreply.paused` or
+`autoreply.resumed` audit event with `detail.scope: "chat"`. A group or other non person
+chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
+
+### Audit events of the mode
+
+| Action | When | `detail` |
+|---|---|---|
+| `autoreply.sent` | a reply was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId` |
+| `autoreply.refused` | a reply was refused | `code`, and `scope` for `RATE_LIMITED` |
+| `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
+| `autoreply.resumed` | the mode or a chat was resumed | `scope` |
+| `autoreply.takeover` | a human started answering a chat | `messageId`, `source` (`whatsapp` for the phone or another device, `gate` for the dashboard or an agent), `agent`, `pausedUntil` |
+
+The text of a reply is never logged; the gate's own `draft.created` and `send.*` events are
+recorded for each reply as for any send.
 
 ## Metrics and status
 

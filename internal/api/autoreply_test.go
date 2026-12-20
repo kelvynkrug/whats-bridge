@@ -1,0 +1,270 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/kelvynkrug/whats-bridge/internal/apperr"
+	"github.com/kelvynkrug/whats-bridge/internal/domain"
+)
+
+const autoToken = "auto-token"
+
+type stubAuto struct {
+	replies []domain.AutoReplyInput
+	calls   []string
+	err     error
+}
+
+func (a *stubAuto) Reply(_ context.Context, in domain.AutoReplyInput) (string, int64, error) {
+	a.replies = append(a.replies, in)
+	return "send-1", 1234, a.err
+}
+
+func (a *stubAuto) Status(_ context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error) {
+	a.calls = append(a.calls, "status "+chat)
+	var view *domain.AutoReplyChatView
+	if chat != "" {
+		view = &domain.AutoReplyChatView{ChatJID: chat}
+	}
+	return domain.AutoReplyStatus{Enabled: true, Active: true, PausedChats: []domain.AutoReplyChatView{}}, view, nil
+}
+
+func (a *stubAuto) Pause(_ context.Context, agent string) error {
+	a.calls = append(a.calls, "pause "+agent)
+	return nil
+}
+
+func (a *stubAuto) Resume(_ context.Context, agent string) error {
+	a.calls = append(a.calls, "resume "+agent)
+	return a.err
+}
+
+func (a *stubAuto) PauseChat(_ context.Context, chat string, minutes *int64, agent string) (domain.AutoReplyChatView, error) {
+	m := "nil"
+	if minutes != nil {
+		m = strings.Repeat("x", int(*minutes))
+	}
+	a.calls = append(a.calls, "pause-chat "+chat+" "+m+" "+agent)
+	return domain.AutoReplyChatView{ChatJID: chat, Paused: true, Reason: domain.Ptr("manual")}, nil
+}
+
+func (a *stubAuto) ResumeChat(_ context.Context, chat, agent string) (domain.AutoReplyChatView, error) {
+	a.calls = append(a.calls, "resume-chat "+chat+" "+agent)
+	return domain.AutoReplyChatView{ChatJID: chat}, nil
+}
+
+func newAutoServer(t *testing.T, auto AutoReply, autoTok string) (*Server, *recordingMetrics) {
+	t.Helper()
+	m := &recordingMetrics{}
+	s := newTestServer(t, func(d *Deps) {
+		d.AutoReply = auto
+		d.AutoReplyToken = autoTok
+		d.Metrics = m
+	})
+	return s, m
+}
+
+func callAs(t *testing.T, s *Server, token, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-WA-Agent", "executor")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	return env.Error.Code
+}
+
+func TestAutoReplyTokenOnlyOnItsRoute(t *testing.T) {
+	auto := &stubAuto{}
+	s, m := newAutoServer(t, auto, autoToken)
+
+	rec := callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi","replyToMessageId":"m1"}`)
+	if rec.Code != 200 || rec.Body.String() != `{"etaMs":1234,"sendId":"send-1"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(auto.replies) != 1 || auto.replies[0].ReplyToMessageID == nil || *auto.replies[0].ReplyToMessageID != "m1" {
+		t.Fatalf("replies %+v", auto.replies)
+	}
+	if calls := m.all(); len(calls) != 1 || calls[0].Agent != AutoReplyAgent || calls[0].Tool != "/auto/reply" {
+		t.Fatalf("metrics %+v", calls)
+	}
+
+	rec = callAs(t, s, testToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`)
+	if rec.Code != 403 || errorCode(t, rec) != "AUTOREPLY_TOKEN_REQUIRED" {
+		t.Fatalf("API token on /auto/reply: %d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/%72eply", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`); rec.Code != 403 && rec.Code != 404 {
+		t.Fatalf("API token on an escaped /auto/reply: %d %s", rec.Code, rec.Body)
+	}
+	if len(auto.replies) != 1 {
+		t.Fatal("the API token reached the mode through an escaped path")
+	}
+	for _, tok := range []string{"", "wrong"} {
+		if rec := callAs(t, s, tok, "POST", "/auto/reply", `{}`); rec.Code != 401 {
+			t.Fatalf("token %q on /auto/reply: %d", tok, rec.Code)
+		}
+	}
+
+	for _, route := range [][2]string{
+		{"GET", "/chats"}, {"GET", "/messages?chat=x"}, {"GET", "/events"}, {"POST", "/send/draft"},
+		{"POST", "/send/confirm"}, {"GET", "/gate"}, {"POST", "/gate/drafts/x/confirm"}, {"GET", "/auto"},
+		{"POST", "/auto/pause"}, {"POST", "/auto/resume"}, {"POST", "/auto/chats/x/resume"},
+		{"GET", "/metrics/audit"}, {"GET", "/session"}, {"GET", "/nope"},
+	} {
+		rec := callAs(t, s, autoToken, route[0], route[1], "")
+		if rec.Code != 403 || errorCode(t, rec) != "AUTOREPLY_TOKEN_NOT_ALLOWED" {
+			t.Errorf("autoreply token on %s %s: %d %s", route[0], route[1], rec.Code, rec.Body)
+		}
+	}
+	if len(auto.calls) != 0 || len(auto.replies) != 1 {
+		t.Fatalf("a refused call reached the mode: %v", auto.calls)
+	}
+	if rec := callAs(t, s, autoToken, "GET", "/health", ""); rec.Code != 200 {
+		t.Fatalf("/health stays public: %d", rec.Code)
+	}
+}
+
+func TestAutoReplyWithoutAToken(t *testing.T) {
+	s, _ := newAutoServer(t, &stubAuto{}, "")
+	req := httptest.NewRequest("POST", "/auto/reply", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer ")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("an empty token opened /auto/reply: %d", rec.Code)
+	}
+	if rec := callAs(t, s, testToken, "GET", "/chats", ""); rec.Code != 200 {
+		t.Fatalf("API token: %d", rec.Code)
+	}
+}
+
+func TestAutoReplyBody(t *testing.T) {
+	auto := &stubAuto{}
+	s, _ := newAutoServer(t, auto, autoToken)
+	for _, body := range []string{
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","mediaPath":"/tmp/x.jpg"}`,
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","mentions":["Ana"]}`,
+		`{"chatJid":"5511@s.whatsapp.net"}`,
+		`{"chatJid":"5511@s.whatsapp.net","text":3}`,
+		`{"text":"oi"}`,
+		`[]`,
+	} {
+		rec := callAs(t, s, autoToken, "POST", "/auto/reply", body)
+		if rec.Code != 400 || errorCode(t, rec) != "VALIDATION" {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if len(auto.replies) != 0 {
+		t.Fatalf("invalid bodies reached the mode: %+v", auto.replies)
+	}
+	rec := callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"  "}`)
+	if rec.Code != 200 || len(auto.replies) != 1 {
+		t.Fatalf("a blank text goes to the mode, which refuses and audits it: %d", rec.Code)
+	}
+
+	auto.err = apperr.TooManyRequests("RATE_LIMITED", "no").WithDetail(map[string]any{"scope": "auto_hour", "retryAfterMs": int64(5)})
+	rec = callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`)
+	if rec.Code != 429 || !strings.Contains(rec.Body.String(), `"scope":"auto_hour"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAutoReplySwitchRoutes(t *testing.T) {
+	auto := &stubAuto{}
+	s, _ := newAutoServer(t, auto, autoToken)
+	rec := callAs(t, s, testToken, "GET", "/auto?chat=5511@s.whatsapp.net", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"chat":{"chatJid":"5511@s.whatsapp.net"`) ||
+		!strings.Contains(rec.Body.String(), `"pausedChats":[]`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "GET", "/auto", ""); !strings.Contains(rec.Body.String(), `"chat":null`) {
+		t.Fatalf("chat must be null without ?chat=: %s", rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/pause", ""); rec.Code != 200 {
+		t.Fatalf("pause %d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/resume", ""); rec.Code != 200 {
+		t.Fatalf("resume %d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/chats/5511@s.whatsapp.net/pause", `{"minutes":3}`); rec.Code != 200 ||
+		!strings.Contains(rec.Body.String(), `"paused":true`) {
+		t.Fatalf("pause chat %d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/chats/5511@s.whatsapp.net/pause", ""); rec.Code != 200 {
+		t.Fatalf("pause chat without body %d", rec.Code)
+	}
+	for _, body := range []string{`{"minutes":0}`, `{"minutes":1.5}`, `{"minutes":"3"}`, `{"minutes":999999}`} {
+		if rec := callAs(t, s, testToken, "POST", "/auto/chats/5511@s.whatsapp.net/pause", body); rec.Code != 400 {
+			t.Errorf("%s: %d", body, rec.Code)
+		}
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/chats/5511@s.whatsapp.net/resume", ""); rec.Code != 200 {
+		t.Fatalf("resume chat %d", rec.Code)
+	}
+	want := []string{
+		"status 5511@s.whatsapp.net", "status ", "pause executor", "status ", "resume executor", "status ",
+		"pause-chat 5511@s.whatsapp.net xxx executor", "pause-chat 5511@s.whatsapp.net nil executor",
+		"resume-chat 5511@s.whatsapp.net executor",
+	}
+	if strings.Join(auto.calls, "|") != strings.Join(want, "|") {
+		t.Fatalf("calls\n%v\nwant\n%v", auto.calls, want)
+	}
+
+	auto.err = apperr.Conflict("AUTOREPLY_DISABLED", "off")
+	if rec := callAs(t, s, testToken, "POST", "/auto/resume", ""); rec.Code != 409 || errorCode(t, rec) != "AUTOREPLY_DISABLED" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAutoReplyRoutesWithoutTheMode(t *testing.T) {
+	s, _ := newAutoServer(t, nil, autoToken)
+	if rec := callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`); errorCode(t, rec) != "AUTOREPLY_DISABLED" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "GET", "/auto", ""); errorCode(t, rec) != "AUTOREPLY_DISABLED" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAutoReplyAgentNameIsReserved(t *testing.T) {
+	s, m := newAutoServer(t, &stubAuto{}, autoToken)
+	for _, name := range []string{"autoreply", "AutoReply"} {
+		req := httptest.NewRequest("GET", "/chats", nil)
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("X-WA-Agent", name)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	for _, c := range m.all() {
+		if c.Agent != "unknown" {
+			t.Fatalf("the API token recorded as %q", c.Agent)
+		}
+	}
+	if len(m.all()) != 2 {
+		t.Fatalf("calls %+v", m.all())
+	}
+}

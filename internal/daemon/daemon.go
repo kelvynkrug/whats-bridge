@@ -47,6 +47,12 @@ var ErrShutdownTimeout = errors.New("shutdown did not finish in time")
 // connectWhatsApp opens the WhatsApp session. Tests replace it to boot without a network.
 var connectWhatsApp = func(ctx context.Context, wa *whatsapp.Conn) error { return wa.Connect(ctx) }
 
+// Above these autoreply limits the daemon warns at boot.
+const (
+	autoReplyHighPerHour = 600
+	autoReplyHighPerDay  = 5000
+)
+
 // Run boots the daemon and blocks until ctx ends, then shuts down within ShutdownTimeout
 // (returning ErrShutdownTimeout past it). Boot order: refuse a Baileys state folder, umask,
 // log, lock, state folder permissions, database, listener, WhatsApp. The port is taken
@@ -74,7 +80,7 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 	defer unlock()
 
 	log.Info("starting whats-bridge", "home", cfg.Home, "port", cfg.Port, "version", version)
-	for _, warning := range cfg.RestrictStateDir() {
+	for _, warning := range append(cfg.Warnings, cfg.RestrictStateDir()...) {
 		log.Warn(warning)
 	}
 
@@ -144,6 +150,15 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		Media:  outbound.NewBuilder(cfg.FFmpegBin, wa),
 		Log:    log,
 	})
+	auto := send.NewAutoReply(gate, cfg.AutoReply)
+	if cfg.AutoReply.Enabled {
+		log.Warn("autoreply mode enabled: POST /auto/reply sends without a human approving each message",
+			"tokenPath", cfg.AutoReply.TokenPath)
+		if cfg.AutoReply.PerHour > autoReplyHighPerHour || cfg.AutoReply.PerDay > autoReplyHighPerDay {
+			log.Warn("autoreply limits are very high; an account that answers this much can be restricted by WhatsApp",
+				"perHour", cfg.AutoReply.PerHour, "perDay", cfg.AutoReply.PerDay)
+		}
+	}
 
 	stat := status.NewProvider(status.ProviderDeps{Config: cfg, Version: version, Store: st, Media: proc, Events: hub})
 	dir := status.NewDirectory(status.DirectoryDeps{
@@ -157,19 +172,21 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 	}
 
 	srv, err := api.New(api.Deps{
-		Version:   version,
-		Token:     cfg.Token,
-		Account:   cfg.Account,
-		Store:     st,
-		WhatsApp:  wa,
-		Media:     proc,
-		Gate:      gate,
-		Metrics:   mtr,
-		Audit:     aud,
-		Events:    hub,
-		Status:    stat,
-		Instances: dir,
-		Log:       log,
+		Version:        version,
+		Token:          cfg.Token,
+		AutoReplyToken: cfg.AutoReply.Token,
+		AutoReply:      auto,
+		Account:        cfg.Account,
+		Store:          st,
+		WhatsApp:       wa,
+		Media:          proc,
+		Gate:           gate,
+		Metrics:        mtr,
+		Audit:          aud,
+		Events:         hub,
+		Status:         stat,
+		Instances:      dir,
+		Log:            log,
 	})
 	if err != nil {
 		return err
@@ -182,6 +199,7 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		}
 		hub.PublishMessage(m, name)
 	})
+	wa.OnMessage(auto.ObserveMessage)
 
 	host, err := bindHost(os.Getenv("WA_BRIDGE_BIND"), containerMarkers)
 	if err != nil {

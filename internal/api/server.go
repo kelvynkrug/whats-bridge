@@ -58,6 +58,9 @@ type Deps struct {
 	Version string
 	// Token is the Bearer token every route but /health and the dashboard requires.
 	Token string
+	// AutoReplyToken is the autoreply mode's own token, accepted only on POST /auto/reply
+	// and refused everywhere else. Empty when the mode was never enabled.
+	AutoReplyToken string
 	// Account is this instance's identity, public on /health (never the token itself).
 	Account config.Account
 
@@ -70,6 +73,8 @@ type Deps struct {
 	Events    *events.Hub
 	Status    StatusSource
 	Instances InstanceLister
+	// AutoReply is the autoreply mode; nil answers AUTOREPLY_DISABLED on its routes.
+	AutoReply AutoReply
 	Log       *slog.Logger
 
 	// Dashboard holds the static dashboard; nil means the embedded web.FS().
@@ -309,8 +314,8 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			})
 		}()
 
-		if !isPublicPath(r.URL.EscapedPath()) && !validBearer(r.Header.Get("Authorization"), s.deps.Token) {
-			s.writeError(sw, r, apperr.New("UNAUTHORIZED", http.StatusUnauthorized, "missing or invalid token"))
+		if err := s.authorize(r.URL.EscapedPath(), r.Header.Get("Authorization"), st); err != nil {
+			s.writeError(sw, r, err)
 			return
 		}
 		next.ServeHTTP(sw, r)

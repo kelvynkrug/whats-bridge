@@ -297,11 +297,14 @@ type SendRecord struct {
 	// FirstContact marks the first message to someone who never talked to the user: it
 	// counts in the daily new-contacts limit.
 	FirstContact bool
+	// AutoReply marks a send of the autoreply mode (ADR 0013): it counts in that mode's
+	// limits, not in the gate's hourly and daily ones.
+	AutoReply bool
 }
 
 // sendCols are the sends columns in scan order.
 const sendCols = `send_id, chat_jid, agent, trace_id, started_at, finished_at, stage,
-  bubbles_total, bubbles_sent, cancelled, message_ids_json, first_contact`
+  bubbles_total, bubbles_sent, cancelled, message_ids_json, first_contact, auto_reply`
 
 // InsertSend records the start of a send.
 func (s *Store) InsertSend(r SendRecord) error {
@@ -310,9 +313,9 @@ func (s *Store) InsertSend(r SendRecord) error {
 
 func insertSend(q querier, r SendRecord) error {
 	_, err := q.ExecContext(context.Background(),
-		`INSERT INTO sends (`+sendCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO sends (`+sendCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.SendID, r.ChatJID, r.Agent, r.TraceID, r.StartedAt, r.FinishedAt, r.Stage,
-		r.BubblesTotal, r.BubblesSent, b2i(r.Cancelled), r.MessageIDsJSON, b2i(r.FirstContact))
+		r.BubblesTotal, r.BubblesSent, b2i(r.Cancelled), r.MessageIDsJSON, b2i(r.FirstContact), b2i(r.AutoReply))
 	return err
 }
 
@@ -362,11 +365,12 @@ func (s *Store) UpdateSend(sendID string, patch UpdateSendOptions) error {
 // scanSend reads sendCols into a SendRecord.
 func scanSend(sc scanner) (SendRecord, error) {
 	var r SendRecord
-	var cancelled, first int
+	var cancelled, first, auto int
 	err := sc.Scan(&r.SendID, &r.ChatJID, &r.Agent, &r.TraceID, &r.StartedAt, &r.FinishedAt, &r.Stage,
-		&r.BubblesTotal, &r.BubblesSent, &cancelled, &r.MessageIDsJSON, &first)
+		&r.BubblesTotal, &r.BubblesSent, &cancelled, &r.MessageIDsJSON, &first, &auto)
 	r.Cancelled = cancelled == 1
 	r.FirstContact = first == 1
+	r.AutoReply = auto == 1
 	return r, err
 }
 
@@ -395,9 +399,10 @@ func (s *Store) FailOrphanSends(now int64) (int, error) {
 }
 
 // CountSendsSince counts sends started since since (for the hourly and daily limits).
+// Sends of the autoreply mode have limits of their own and are left out.
 func (s *Store) CountSendsSince(since int64) (int, error) {
 	var n int
-	err := s.r.QueryRow(`SELECT COUNT(*) FROM sends WHERE started_at >= ?`, since).Scan(&n)
+	err := s.r.QueryRow(`SELECT COUNT(*) FROM sends WHERE started_at >= ? AND auto_reply = 0`, since).Scan(&n)
 	return n, err
 }
 
