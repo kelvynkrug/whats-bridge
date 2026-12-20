@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow/types"
@@ -18,6 +19,7 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 	"github.com/kelvynkrug/whats-bridge/internal/logx"
 	"github.com/kelvynkrug/whats-bridge/internal/phone"
+	"github.com/kelvynkrug/whats-bridge/internal/store"
 )
 
 // The autoreply mode (ADR 0013): a trusted local executor answers a chat without a human
@@ -76,8 +78,10 @@ func autoRefusal(status int, code, message string) *apperr.Error {
 func (a *AutoReply) refuse(traceID, chat string, now int64, err *apperr.Error) error {
 	detail := map[string]any{"code": err.Code}
 	if d, ok := err.Detail.(map[string]any); ok {
-		if scope, ok := d["scope"]; ok {
-			detail["scope"] = scope
+		for _, key := range []string{"scope", "reason"} {
+			if v, ok := d[key]; ok {
+				detail[key] = v
+			}
 		}
 	}
 	e := domain.AuditEvent{
@@ -173,13 +177,23 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 	}
 
 	owner := a.isOwner(a.ownerAddresses(ctx), jid)
-	if !owner {
-		if refusal, err := a.checkInbound(jid, now); err != nil || refusal != nil {
-			if err != nil {
-				return "", 0, err
-			}
-			return "", 0, a.refuse(traceID, jid, now, refusal)
-		}
+	approval := nonEmpty(in.OwnerApprovalMessageID)
+	var grant *store.AutoReplyGrant
+	var refusal *apperr.Error
+	switch {
+	case approval != nil:
+		grant, refusal, err = a.checkApproval(ctx, *approval, owner, jid, now)
+	case !owner:
+		refusal, err = a.checkInbound(jid, now)
+	}
+	if err == nil && refusal == nil && in.ConsultForChat != nil {
+		grant, refusal = a.checkConsult(ctx, *in.ConsultForChat, owner)
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	if refusal != nil {
+		return "", 0, a.refuse(traceID, jid, now, refusal)
 	}
 
 	quote := nonEmpty(in.ReplyToMessageID)
@@ -209,7 +223,7 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 		return "", 0, a.refuse(traceID, jid, now, limit)
 	}
 
-	draft, err := a.g.DraftAutoReply(ctx, jid, in.Text, quote)
+	draft, err := a.g.DraftAutoReply(ctx, jid, in.Text, quote, grant)
 	if err != nil {
 		if ae, ok := apperr.As(err); ok {
 			return "", 0, a.refuse(traceID, jid, now, ae)
@@ -245,11 +259,136 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 	if owner {
 		detail["owner"] = true
 	}
+	if approval != nil {
+		detail["ownerApproval"] = true
+		detail["ownerApprovalMessageId"] = *approval
+	}
+	if grant != nil && grant.ConsultFor != "" {
+		detail["consultFor"] = grant.ConsultFor
+	}
 	a.g.record(domain.AuditEvent{
 		TS: now, TraceID: traceID, Agent: AutoReplyAgent, Action: domain.AuditAutoReplySent,
 		ChatJID: domain.Ptr(jid), Outcome: domain.CallOK, Detail: detail,
 	})
 	return sendID, etaMs, nil
+}
+
+// approvalPrefix opens an owner's message that releases a reply.
+const approvalPrefix = "/admin"
+
+// approvalFutureSkewMs is how far ahead of the daemon's clock an approval may be dated.
+const approvalFutureSkewMs = int64(5 * 60_000)
+
+func approvalInvalid(reason, msg string) *apperr.Error {
+	return autoRefusal(http.StatusConflict, "AUTOREPLY_APPROVAL_INVALID", msg).
+		WithDetail(map[string]any{"reason": reason})
+}
+
+// checkApproval checks the owner's /admin message that releases one reply to jid outside
+// the inbound rule: from the owner, in the owner's chat, recent, unused, for a person the
+// mode is already talking to and about whom the owner was consulted before the /admin. It
+// returns what the send records with itself: the approval spent and the consultation
+// resolved.
+func (a *AutoReply) checkApproval(ctx context.Context, messageID string, owner bool, jid string, now int64) (*store.AutoReplyGrant, *apperr.Error, error) {
+	addrs := a.ownerAddresses(ctx)
+	if len(addrs) == 0 {
+		return nil, approvalInvalid("no_owner", "no owner is configured (WA_AUTOREPLY_OWNER_JID)"), nil
+	}
+	if owner {
+		return nil, approvalInvalid("owner_chat", "an approval of the owner releases a reply to someone else, never to the owner"), nil
+	}
+	msg, err := a.g.store.GetMessage(messageID)
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case msg == nil:
+		return nil, approvalInvalid("not_found", fmt.Sprintf("message %q not found", messageID)), nil
+	case !a.isOwner(addrs, a.g.conn.CanonicalChat(ctx, msg.ChatJID)):
+		return nil, approvalInvalid("not_owner_chat", "the approval message is not in the owner's chat"), nil
+	case msg.FromMe:
+		return nil, approvalInvalid("from_me", "the approval message was sent by this account, not by the owner"), nil
+	case msg.DeletedAt != nil:
+		return nil, approvalInvalid("deleted", "the owner deleted the approval message"), nil
+	case msg.EditedAt != nil:
+		return nil, approvalInvalid("edited", "the owner edited the approval message; send a new /admin"), nil
+	case !isApprovalText(msg.Text):
+		return nil, approvalInvalid("not_admin", `the approval message does not start with "/admin"`), nil
+	case msg.TS > now+approvalFutureSkewMs:
+		return nil, approvalInvalid("future", "the approval message is dated in the future"), nil
+	}
+	if age, window := now-msg.TS, a.cfg.ApprovalWindow.Milliseconds(); age > window {
+		return nil, autoRefusal(http.StatusConflict, "AUTOREPLY_APPROVAL_EXPIRED",
+			"the approval message of the owner is too old").
+			WithDetail(map[string]any{"ageMs": age, "windowMs": window}), nil
+	}
+	used, err := a.g.store.OwnerApprovalUsed(messageID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if used {
+		return nil, autoRefusal(http.StatusConflict, "AUTOREPLY_APPROVAL_USED",
+			"this /admin message of the owner already released a reply"), nil
+	}
+	conversation := a.cfg.ApprovalConversation.Milliseconds()
+	since := now - conversation
+	inbound, err := a.g.store.LastInboundMessageAt(jid)
+	if err != nil {
+		return nil, nil, err
+	}
+	answered, err := a.g.store.LastAutoReplyMessageAt(jid)
+	if err != nil {
+		return nil, nil, err
+	}
+	if inbound == nil || *inbound < since || answered == nil || *answered < since {
+		return nil, autoRefusal(http.StatusConflict, "AUTOREPLY_APPROVAL_NO_CONVERSATION",
+			"an approval only releases a reply to a person who wrote and was answered by the mode recently").
+			WithDetail(map[string]any{"windowMs": conversation}), nil
+	}
+	consult, err := a.g.store.OpenConsult(jid, since, msg.TS)
+	if err != nil {
+		return nil, nil, err
+	}
+	if consult == "" {
+		return nil, autoRefusal(http.StatusConflict, "AUTOREPLY_APPROVAL_NO_CONSULT",
+			"the owner was not consulted about this person before the /admin, or that consultation is already answered").
+			WithDetail(map[string]any{"windowMs": conversation}), nil
+	}
+	return &store.AutoReplyGrant{ApprovalMessageID: messageID, ConsultSendID: consult}, nil, nil
+}
+
+// checkConsult checks consultForChat: a message to the owner's chat about a client, which
+// a later /admin of the owner may answer.
+func (a *AutoReply) checkConsult(ctx context.Context, raw string, owner bool) (*store.AutoReplyGrant, *apperr.Error) {
+	invalid := func(reason, msg string) *apperr.Error {
+		return autoRefusal(http.StatusBadRequest, "AUTOREPLY_CONSULT_INVALID", msg).
+			WithDetail(map[string]any{"reason": reason})
+	}
+	if !owner {
+		return nil, invalid("not_owner_chat", "consultForChat is only accepted on a message to the owner's chat")
+	}
+	client, err := directChat(raw)
+	if err != nil {
+		return nil, invalid("not_direct_chat", "consultForChat must be a person's chat (@s.whatsapp.net or @lid)")
+	}
+	client = a.g.conn.CanonicalChat(ctx, client)
+	if a.isOwner(a.ownerAddresses(ctx), client) {
+		return nil, invalid("owner", "consultForChat is the client the owner is consulted about, never the owner")
+	}
+	return &store.AutoReplyGrant{ConsultFor: client}, nil
+}
+
+func isApprovalText(text *string) bool {
+	if text == nil {
+		return false
+	}
+	t := strings.TrimSpace(*text)
+	if len(t) < len(approvalPrefix) || !strings.EqualFold(t[:len(approvalPrefix)], approvalPrefix) {
+		return false
+	}
+	rest := t[len(approvalPrefix):]
+	r, _ := utf8.DecodeRuneInString(rest)
+	return rest == "" || unicode.IsSpace(r)
 }
 
 // checkInbound is the rule that the mode only answers: the latest message of the chat is
@@ -538,13 +677,15 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 		ChangedAt:    state.ChangedAt,
 		Active:       a.cfg.Enabled && !state.Paused,
 		Limits: domain.AutoReplyLimits{
-			PerHour:           a.cfg.PerHour,
-			PerDay:            a.cfg.PerDay,
-			ChatMinIntervalMs: a.cfg.ChatMinInterval.Milliseconds(),
-			InboundWindowMs:   a.cfg.InboundWindow.Milliseconds(),
-			MaxChars:          a.cfg.MaxChars,
-			TakeoverPauseMs:   a.cfg.TakeoverPause.Milliseconds(),
-			OwnerPerHour:      a.cfg.OwnerPerHour,
+			PerHour:                a.cfg.PerHour,
+			PerDay:                 a.cfg.PerDay,
+			ChatMinIntervalMs:      a.cfg.ChatMinInterval.Milliseconds(),
+			InboundWindowMs:        a.cfg.InboundWindow.Milliseconds(),
+			MaxChars:               a.cfg.MaxChars,
+			TakeoverPauseMs:        a.cfg.TakeoverPause.Milliseconds(),
+			OwnerPerHour:           a.cfg.OwnerPerHour,
+			ApprovalWindowMs:       a.cfg.ApprovalWindow.Milliseconds(),
+			ApprovalConversationMs: a.cfg.ApprovalConversation.Milliseconds(),
 		},
 		PausedChats: []domain.AutoReplyChatView{},
 	}
@@ -568,6 +709,9 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 		if out.Counters.OwnerSentLastHour, _, err = a.g.store.CountAutoReplySendsToChatsSince(a.ownerAddresses(ctx), now-oneHourMs); err != nil {
 			return out, nil, err
 		}
+	}
+	if out.Counters.ApprovalsUsedLastHour, err = a.g.store.CountOwnerApprovalsSince(now - oneHourMs); err != nil {
+		return out, nil, err
 	}
 	events, err := a.g.store.AuditSince(now - oneHourMs)
 	if err != nil {

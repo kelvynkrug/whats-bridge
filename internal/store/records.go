@@ -178,7 +178,7 @@ func (s *Store) ConsumeDraft(confirmToken string, now int64) (*DraftRecord, erro
 // ConsumeDraftAndInsertSend is ConsumeDraft plus InsertSend in one transaction: the send
 // row is only inserted when the draft was consumed, and a failed insert leaves the draft
 // pending, so a token is never burned without its send.
-func (s *Store) ConsumeDraftAndInsertSend(confirmToken string, now int64, r SendRecord) (*DraftRecord, error) {
+func (s *Store) ConsumeDraftAndInsertSend(confirmToken string, now int64, r SendRecord, grants ...AutoReplyGrant) (*DraftRecord, error) {
 	var out *DraftRecord
 	err := s.tx(func(tx *sql.Tx) error {
 		d, err := consumeDraft(tx, confirmToken, now)
@@ -187,6 +187,11 @@ func (s *Store) ConsumeDraftAndInsertSend(confirmToken string, now int64, r Send
 		}
 		if err := insertSend(tx, r); err != nil {
 			return err
+		}
+		for _, g := range grants {
+			if err := recordGrant(tx, g, r); err != nil {
+				return err
+			}
 		}
 		out = d
 		return nil

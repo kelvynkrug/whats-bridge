@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/store"
 )
 
 // AutoReplyAgent is the agent the autoreply mode sends as (ADR 0013).
@@ -81,8 +82,8 @@ func (g *Gate) observe() Observer {
 // DraftAutoReply is Draft for the autoreply mode: text only, to a chat JID, under
 // AutoReplyAgent and outside the hourly and daily limits of the gate. The draft is
 // confirmed only by ConfirmAutoReply.
-func (g *Gate) DraftAutoReply(ctx context.Context, chatJID, text string, quoteMessageID *string) (domain.SendDraft, error) {
-	return g.draft(ctx, domain.DraftInput{To: chatJID, Text: &text, QuoteMessageID: quoteMessageID}, AutoReplyAgent, true)
+func (g *Gate) DraftAutoReply(ctx context.Context, chatJID, text string, quoteMessageID *string, grant *store.AutoReplyGrant) (domain.SendDraft, error) {
+	return g.draft(ctx, domain.DraftInput{To: chatJID, Text: &text, QuoteMessageID: quoteMessageID}, AutoReplyAgent, true, grant)
 }
 
 // ConfirmAutoReply confirms a draft of DraftAutoReply, without urgent or acknowledge: a

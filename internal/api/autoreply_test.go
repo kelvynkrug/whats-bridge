@@ -268,3 +268,27 @@ func TestAutoReplyAgentNameIsReserved(t *testing.T) {
 		t.Fatalf("calls %+v", m.all())
 	}
 }
+
+func TestAutoReplyOwnerApprovalField(t *testing.T) {
+	auto := &stubAuto{}
+	s, _ := newAutoServer(t, auto, autoToken)
+	rec := callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi","ownerApprovalMessageId":"adm-1"}`)
+	if rec.Code != 200 || len(auto.replies) != 1 || auto.replies[0].OwnerApprovalMessageID == nil || *auto.replies[0].OwnerApprovalMessageID != "adm-1" {
+		t.Fatalf("%d %s %+v", rec.Code, rec.Body, auto.replies)
+	}
+	if rec := callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi","ownerApprovalMessageId":3}`); rec.Code != 400 {
+		t.Fatalf("a non string approval id: %d", rec.Code)
+	}
+	for _, body := range []string{
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","ownerApprovalMessageId":""}`,
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","consultForChat":"  "}`,
+	} {
+		if rec := callAs(t, s, autoToken, "POST", "/auto/reply", body); rec.Code != 400 {
+			t.Fatalf("an empty field must be 400: %s gave %d", body, rec.Code)
+		}
+	}
+	rec = callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi","consultForChat":"5522@s.whatsapp.net"}`)
+	if rec.Code != 200 || len(auto.replies) != 2 || auto.replies[1].ConsultForChat == nil || *auto.replies[1].ConsultForChat != "5522@s.whatsapp.net" {
+		t.Fatalf("%d %s %+v", rec.Code, rec.Body, auto.replies)
+	}
+}

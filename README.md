@@ -148,6 +148,7 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | after you answer a chat yourself, the mode stays out of it this long |
 | `WA_AUTOREPLY_OWNER_JID` | empty | your own number, which the mode may write to without a message to answer (to ask you something) |
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages to your number per hour |
+| `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | how long your `/admin` message can release one answer to a person waiting for it |
 
 **Retention**
 

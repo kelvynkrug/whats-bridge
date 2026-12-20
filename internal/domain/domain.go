@@ -553,17 +553,23 @@ type AutoReplyInput struct {
 	ChatJID          string  `json:"chatJid"`
 	Text             string  `json:"text"`
 	ReplyToMessageID *string `json:"replyToMessageId,omitempty"`
+	// OwnerApprovalMessageID is the owner's /admin message that releases this reply.
+	OwnerApprovalMessageID *string `json:"ownerApprovalMessageId,omitempty"`
+	// ConsultForChat, on a message to the owner's chat, is the client it consults about.
+	ConsultForChat *string `json:"consultForChat,omitempty"`
 }
 
 // AutoReplyLimits are the autoreply mode's limits, as configured.
 type AutoReplyLimits struct {
-	PerHour           int   `json:"perHour"`
-	PerDay            int   `json:"perDay"`
-	ChatMinIntervalMs int64 `json:"chatMinIntervalMs"`
-	InboundWindowMs   int64 `json:"inboundWindowMs"`
-	MaxChars          int   `json:"maxChars"`
-	TakeoverPauseMs   int64 `json:"takeoverPauseMs"`
-	OwnerPerHour      int   `json:"ownerPerHour"`
+	PerHour                int   `json:"perHour"`
+	PerDay                 int   `json:"perDay"`
+	ChatMinIntervalMs      int64 `json:"chatMinIntervalMs"`
+	InboundWindowMs        int64 `json:"inboundWindowMs"`
+	MaxChars               int   `json:"maxChars"`
+	TakeoverPauseMs        int64 `json:"takeoverPauseMs"`
+	OwnerPerHour           int   `json:"ownerPerHour"`
+	ApprovalWindowMs       int64 `json:"approvalWindowMs"`
+	ApprovalConversationMs int64 `json:"approvalConversationMs"`
 }
 
 // AutoReplyCounters count the autoreply mode's recent activity.
@@ -577,6 +583,8 @@ type AutoReplyCounters struct {
 	FailedInWindow   int `json:"failedInWindow"`
 	// OwnerSentLastHour counts the messages to the owner's chat in the last hour.
 	OwnerSentLastHour int `json:"ownerSentLastHour"`
+	// ApprovalsUsedLastHour counts the replies released by the owner in the last hour.
+	ApprovalsUsedLastHour int `json:"approvalsUsedLastHour"`
 }
 
 // AutoReplyChatView is the autoreply state of one chat.

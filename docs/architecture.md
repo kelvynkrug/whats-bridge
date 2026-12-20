@@ -207,6 +207,8 @@ earlier bridge ([ADR 0009](adr/0009-run-side-by-side-with-the-earlier-bridge.md)
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | pause of the mode in a chat after a human message there |
 | `WA_AUTOREPLY_OWNER_JID` | empty | the owner's chat, which the mode may write to without a message to answer |
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages of the mode to the owner's chat per hour |
+| `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | how old the owner's `/admin` message may be to release a reply |
+| `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS` | `24` | a released reply needs an inbound message and a delivered autoreply in this window |
 | `WA_HISTORY_DAYS` | `7` | days of history requested at pairing (`0` disables) |
 | `WA_DEVICE_NAME` | `whats-bridge` | name under "Linked devices" on the phone (up to 40 characters); applies to the next pairing only |
 | `WA_MEDIA_CONCURRENCY` | `10` | media items processed at the same time (each whisper run loads the model) |
@@ -532,7 +534,7 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 8. Column order and names match the original schema,
+This is the schema after migration 9. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql
@@ -591,6 +593,16 @@ CREATE TABLE IF NOT EXISTS autoreply_state (
   id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL DEFAULT 0,
   reason TEXT, changed_at INTEGER NOT NULL); -- the global switch
 
+-- migration 9: consultations of the owner and owner approvals already spent (ADR 0013)
+CREATE TABLE IF NOT EXISTS autoreply_consults (
+  send_id TEXT PRIMARY KEY, client_jid TEXT NOT NULL, created_at INTEGER NOT NULL,
+  resolved_at INTEGER, resolved_by TEXT);
+CREATE INDEX IF NOT EXISTS idx_autoreply_consults_client ON autoreply_consults(client_jid);
+CREATE TABLE IF NOT EXISTS autoreply_approvals (
+  message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, send_id TEXT NOT NULL,
+  used_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_autoreply_approvals_used ON autoreply_approvals(used_at);
+
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, trace_id TEXT,
   agent TEXT, action TEXT NOT NULL, chat_jid TEXT, outcome TEXT NOT NULL,
@@ -624,6 +636,7 @@ published step is never edited.
 | 6 | `messages.edited_at` and `messages.deleted_at` columns (idempotent). Edits and revokes stored as `unknown` are reapplied at boot by `reapplyStoredChanges`, which can read the content |
 | 7 | `contacts.saved_name` column (idempotent), the name saved in the address book. It is filled from the session store on the next connect and whenever the address book finishes a full sync |
 | 8 | `sends.auto_reply` column (idempotent) with its index, and the `autoreply_messages`, `autoreply_chats` and `autoreply_state` tables of the autoreply mode |
+| 9 | `autoreply_consults` and `autoreply_approvals`: consultations of the owner about a client and the `/admin` messages already spent on a reply |
 
 Steps 3 and 5 match on `raw_json` with `json_valid` guards, both by enum name and by enum
 number; invalid `raw_json` is left alone.

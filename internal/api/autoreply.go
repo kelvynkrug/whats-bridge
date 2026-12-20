@@ -76,7 +76,7 @@ func (s *Server) autoReply(_ http.ResponseWriter, r *http.Request) (any, error) 
 	}
 	for key := range obj {
 		switch key {
-		case "chatJid", "text", "replyToMessageId":
+		case "chatJid", "text", "replyToMessageId", "ownerApprovalMessageId", "consultForChat":
 		default:
 			return nil, validation(`unknown field "` + key + `": the autoreply mode only sends text`)
 		}
@@ -90,6 +90,17 @@ func (s *Server) autoReply(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, validation(`"text" is required and must be a string`)
 	}
 	in.Text = text
+	for _, f := range []struct {
+		key string
+		dst **string
+	}{{"ownerApprovalMessageId", &in.OwnerApprovalMessageID}, {"consultForChat", &in.ConsultForChat}} {
+		if *f.dst, err = optionalString(obj, f.key); err != nil {
+			return nil, err
+		}
+		if *f.dst != nil && strings.TrimSpace(**f.dst) == "" {
+			return nil, validation(`"` + f.key + `" must not be empty`)
+		}
+	}
 	if in.ReplyToMessageID, err = optionalString(obj, "replyToMessageId"); err != nil {
 		return nil, err
 	}

@@ -51,10 +51,11 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateMessageChanges,
 	migrateContactSavedName,
 	migrateAutoReply,
+	migrateOwnerApprovals,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 8
+const SchemaLatest = 9
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -307,6 +308,24 @@ func migrateAutoReply(tx *sql.Tx) error {
       CREATE TABLE IF NOT EXISTS autoreply_state (
         id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL, reason TEXT,
         changed_at INTEGER NOT NULL);
+    `)
+	return err
+}
+
+// migrateOwnerApprovals is step 9: the consultations of the owner about a client and the
+// owner's /admin messages already spent on a reply, both written in the transaction of the
+// send that made them.
+func migrateOwnerApprovals(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+      CREATE TABLE IF NOT EXISTS autoreply_consults (
+        send_id TEXT PRIMARY KEY, client_jid TEXT NOT NULL, created_at INTEGER NOT NULL,
+        resolved_at INTEGER, resolved_by TEXT);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_consults_client ON autoreply_consults(client_jid);
+
+      CREATE TABLE IF NOT EXISTS autoreply_approvals (
+        message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, send_id TEXT NOT NULL,
+        used_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_approvals_used ON autoreply_approvals(used_at);
     `)
 	return err
 }

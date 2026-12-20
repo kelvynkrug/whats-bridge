@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WA_AUTOREPLY_OWNER_JID` and `WA_AUTOREPLY_OWNER_PER_HOUR`: the autoreply mode may write
   to the owner's own chat without a message to answer, so a support bot can ask the owner
   how to proceed. Every other rule of the mode still applies (ADR 0013).
+- `consultForChat` and `ownerApprovalMessageId` on `POST /auto/reply`: the bot consults the
+  owner about a client, and the owner's `/admin` message after it releases one answer to
+  that client, who must be someone the mode is already talking to, even though they did not
+  write again (`WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES`,
+  `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`, `AUTOREPLY_CONSULT_INVALID` and
+  `AUTOREPLY_APPROVAL_*` refusals, `approvalConversationMs` in the status, `reason` in
+  `autoreply.refused`, schema migration 9) (ADR 0013).
 
 ### Changed
 

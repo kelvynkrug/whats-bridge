@@ -13,6 +13,7 @@ var autoReplyVars = []string{
 	"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS", "WA_AUTOREPLY_INBOUND_WINDOW_SECONDS",
 	"WA_AUTOREPLY_MAX_CHARS", "WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES",
 	"WA_AUTOREPLY_OWNER_JID", "WA_AUTOREPLY_OWNER_PER_HOUR",
+	"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES", "WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS",
 }
 
 func TestAutoReplyDefaultsOff(t *testing.T) {
@@ -25,7 +26,7 @@ func TestAutoReplyDefaultsOff(t *testing.T) {
 	want := AutoReply{
 		TokenPath: filepath.Join(instance, "autoreply-token"), PerHour: 60, PerDay: 300,
 		ChatMinInterval: 20 * time.Second, InboundWindow: 10 * time.Minute, MaxChars: 1500, TakeoverPause: 12 * time.Hour,
-		OwnerPerHour: 20,
+		OwnerPerHour: 20, ApprovalWindow: 30 * time.Minute, ApprovalConversation: 24 * time.Hour,
 	}
 	if a != want {
 		t.Fatalf("got %+v\nwant %+v", a, want)
@@ -75,15 +76,17 @@ func TestAutoReplyTokenMustDifferFromTheAPIToken(t *testing.T) {
 
 func TestAutoReplyRejectsInvalidValues(t *testing.T) {
 	cases := map[string]string{
-		"WA_AUTOREPLY_ENABLED":                   "maybe",
-		"WA_AUTOREPLY_PER_HOUR":                  "0",
-		"WA_AUTOREPLY_PER_DAY":                   "-1",
-		"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS": "-1",
-		"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS":    "0",
-		"WA_AUTOREPLY_MAX_CHARS":                 "x",
-		"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES":    "0",
-		"WA_AUTOREPLY_OWNER_PER_HOUR":            "0",
-		"WA_AUTOREPLY_OWNER_JID":                 "120363000000000001@g.us",
+		"WA_AUTOREPLY_ENABLED":                     "maybe",
+		"WA_AUTOREPLY_PER_HOUR":                    "0",
+		"WA_AUTOREPLY_PER_DAY":                     "-1",
+		"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS":   "-1",
+		"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS":      "0",
+		"WA_AUTOREPLY_MAX_CHARS":                   "x",
+		"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES":      "0",
+		"WA_AUTOREPLY_OWNER_PER_HOUR":              "0",
+		"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES":     "0",
+		"WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS": "x",
+		"WA_AUTOREPLY_OWNER_JID":                   "120363000000000001@g.us",
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {
