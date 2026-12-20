@@ -65,6 +65,30 @@ The daemon gets an autoreply mode, the opposite of the human gate, fenced on eve
   records `autoreply.sent`, `autoreply.paused`, `autoreply.resumed` and
   `autoreply.takeover`.
 
+### Exception: the owner's chat (2026-12-19)
+
+The support bot needs to ask the owner when it cannot solve something: a request it has no
+access for, a decision it should not take alone. That message starts from the bot, with no
+message from the owner to answer, so the rule "only answer the person who just wrote"
+refuses it (`AUTOREPLY_NOT_INBOUND`, `AUTOREPLY_INBOUND_STALE`,
+`AUTOREPLY_ALREADY_ANSWERED`).
+
+`WA_AUTOREPLY_OWNER_JID`, empty by default, names one chat, the owner's own number (a phone
+JID or a LID, matched under both addresses of the person). For that chat only, those three
+checks are skipped. Everything else still holds: the mode on and not paused, the chat's
+pause and takeover, the blocklist, the text rules, text only, the mode's limits, the per chat
+intervals, quiet hours and `NEVER_CONTACTED`. Messages to the owner have a limit of their own,
+`WA_AUTOREPLY_OWNER_PER_HOUR` (20 by default), counted apart and also inside the mode's
+limits. `autoreply.sent` carries `detail.owner: true`.
+
+It is one number, set by the owner in the daemon's configuration, never by the caller,
+because it is the only place where the mode writes without being asked. A list, or a flag in
+the request, would turn the mode back into a way to start conversations, which is exactly
+what the inbound rule prevents. The owner is a person who already talks to the account, and
+`NEVER_CONTACTED` still refuses a number that never did. The owner's own messages are
+inbound and never a takeover; a message from the account to the owner sent by a human (the
+phone, the dashboard) pauses the chat like any other.
+
 ## Consequences
 
 - A support bot can answer a number by itself, and the human can take over at any moment

@@ -139,3 +139,18 @@ func TestDoctorChecksTheAutoReplyToken(t *testing.T) {
 		t.Fatalf("check %+v", c)
 	}
 }
+
+func TestAutoStatusShowsTheOwner(t *testing.T) {
+	st := autoStatus(false)
+	st["owner"] = "+55 51 ****-0000"
+	st["limits"].(map[string]any)["ownerPerHour"] = 20
+	st["counters"].(map[string]any)["ownerSentLastHour"] = 4
+	startAutoDaemon(t, st, nil)
+	a, out, _ := testApp(t)
+	if code := a.main([]string{"auto", "status"}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out.String(), "owner: +55 51 ****-0000, 4 messages in the last hour (limit 20)") {
+		t.Fatalf("output:\n%s", out)
+	}
+}

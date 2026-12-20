@@ -147,6 +147,8 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | só responde a conversa cuja última mensagem é da outra pessoa e tem no máximo essa idade |
 | `WA_AUTOREPLY_MAX_CHARS` | `1500` | resposta mais longa |
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | depois que você responde a conversa, o modo fica fora dela por esse tempo |
+| `WA_AUTOREPLY_OWNER_JID` | vazio | o seu número, para o qual o modo pode escrever sem mensagem a responder (para te consultar) |
+| `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | mensagens para o seu número por hora |
 
 **Retenção**
 

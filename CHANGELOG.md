@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `POST /auto/pause`, `POST /auto/resume`, `POST /auto/chats/:jid/pause|resume`), an
   automatic pause after send failures and `autoreply.*` audit events. No MCP tool reaches
   it (ADR 0013).
+- `WA_AUTOREPLY_OWNER_JID` and `WA_AUTOREPLY_OWNER_PER_HOUR`: the autoreply mode may write
+  to the owner's own chat without a message to answer, so a support bot can ask the owner
+  how to proceed. Every other rule of the mode still applies (ADR 0013).
 
 ### Changed
 

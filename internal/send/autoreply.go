@@ -17,6 +17,7 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/config"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 	"github.com/kelvynkrug/whats-bridge/internal/logx"
+	"github.com/kelvynkrug/whats-bridge/internal/phone"
 )
 
 // The autoreply mode (ADR 0013): a trusted local executor answers a chat without a human
@@ -29,6 +30,8 @@ const (
 	ScopeAutoHour = "auto_hour"
 	ScopeAutoDay  = "auto_day"
 	ScopeAutoChat = "auto_chat"
+	// ScopeAutoOwner is the hourly limit of messages to the owner's chat.
+	ScopeAutoOwner = "auto_owner"
 )
 
 // Reasons of a pause.
@@ -169,27 +172,14 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 			WithDetail(map[string]any{"pausedUntil": view.PausedUntil}))
 	}
 
-	latest, err := a.g.store.ListMessages(jid, 1, nil)
-	if err != nil {
-		return "", 0, err
-	}
-	if len(latest) == 0 || latest[0].FromMe {
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusConflict, "AUTOREPLY_NOT_INBOUND",
-			"the latest message of this chat is not from the other person"))
-	}
-	if age, window := now-latest[0].TS, a.cfg.InboundWindow.Milliseconds(); age > window {
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusConflict, "AUTOREPLY_INBOUND_STALE",
-			"the latest message of this chat is too old to answer automatically").
-			WithDetail(map[string]any{"ageMs": age, "windowMs": window}))
-	}
-
-	answered, err := a.alreadyAnswered(jid, latest[0].TS)
-	if err != nil {
-		return "", 0, err
-	}
-	if answered {
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusConflict, "AUTOREPLY_ALREADY_ANSWERED",
-			"the mode already answered the latest message of this chat, or a reply to it is still on its way"))
+	owner := a.isOwner(a.ownerAddresses(ctx), jid)
+	if !owner {
+		if refusal, err := a.checkInbound(jid, now); err != nil || refusal != nil {
+			if err != nil {
+				return "", 0, err
+			}
+			return "", 0, a.refuse(traceID, jid, now, refusal)
+		}
 	}
 
 	quote := nonEmpty(in.ReplyToMessageID)
@@ -209,6 +199,9 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 	}
 
 	limit, err := a.exceededLimit(jid, now)
+	if err == nil && limit == nil && owner {
+		limit, err = a.exceededOwnerLimit(ctx, now)
+	}
 	if err != nil {
 		return "", 0, err
 	}
@@ -249,11 +242,76 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 	if quote != nil {
 		detail["replyToMessageId"] = *quote
 	}
+	if owner {
+		detail["owner"] = true
+	}
 	a.g.record(domain.AuditEvent{
 		TS: now, TraceID: traceID, Agent: AutoReplyAgent, Action: domain.AuditAutoReplySent,
 		ChatJID: domain.Ptr(jid), Outcome: domain.CallOK, Detail: detail,
 	})
 	return sendID, etaMs, nil
+}
+
+// checkInbound is the rule that the mode only answers: the latest message of the chat is
+// from the other person, recent, and not answered yet.
+func (a *AutoReply) checkInbound(jid string, now int64) (*apperr.Error, error) {
+	latest, err := a.g.store.ListMessages(jid, 1, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(latest) == 0 || latest[0].FromMe {
+		return autoRefusal(http.StatusConflict, "AUTOREPLY_NOT_INBOUND",
+			"the latest message of this chat is not from the other person"), nil
+	}
+	if age, window := now-latest[0].TS, a.cfg.InboundWindow.Milliseconds(); age > window {
+		return autoRefusal(http.StatusConflict, "AUTOREPLY_INBOUND_STALE",
+			"the latest message of this chat is too old to answer automatically").
+			WithDetail(map[string]any{"ageMs": age, "windowMs": window}), nil
+	}
+	answered, err := a.alreadyAnswered(jid, latest[0].TS)
+	if err != nil {
+		return nil, err
+	}
+	if answered {
+		return autoRefusal(http.StatusConflict, "AUTOREPLY_ALREADY_ANSWERED",
+			"the mode already answered the latest message of this chat, or a reply to it is still on its way"), nil
+	}
+	return nil, nil
+}
+
+// ownerAddresses are the addresses of the owner's chat (WA_AUTOREPLY_OWNER_JID): as
+// configured, its canonical chat and the other address of the same person. None when no
+// owner is configured.
+func (a *AutoReply) ownerAddresses(ctx context.Context) []string {
+	if a.cfg.OwnerJID == "" {
+		return nil
+	}
+	out := []string{a.cfg.OwnerJID}
+	for _, addr := range []string{a.g.conn.CanonicalChat(ctx, a.cfg.OwnerJID), a.g.conn.OtherAddress(ctx, a.cfg.OwnerJID)} {
+		if addr != "" && !slices.Contains(out, addr) {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// isOwner reports whether jid, the chat the reply really goes to, is the owner's. The
+// address the caller asked for does not count: only where the message lands.
+func (a *AutoReply) isOwner(owner []string, jid string) bool {
+	return slices.Contains(owner, jid)
+}
+
+// exceededOwnerLimit is the owner's own hourly limit, on top of the mode's limits.
+func (a *AutoReply) exceededOwnerLimit(ctx context.Context, now int64) (*apperr.Error, error) {
+	n, oldest, err := a.g.store.CountAutoReplySendsToChatsSince(a.ownerAddresses(ctx), now-oneHourMs)
+	if err != nil || n < a.cfg.OwnerPerHour {
+		return nil, err
+	}
+	var retry *int64
+	if oldest != nil {
+		retry = domain.Ptr(max(0, *oldest+oneHourMs-now))
+	}
+	return rateLimited(ScopeAutoOwner, fmt.Sprintf("limit of %d messages to the owner per hour reached", a.cfg.OwnerPerHour), retry), nil
 }
 
 // alreadyAnswered reports whether a reply of the mode to this chat is still queued or
@@ -486,6 +544,7 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 			InboundWindowMs:   a.cfg.InboundWindow.Milliseconds(),
 			MaxChars:          a.cfg.MaxChars,
 			TakeoverPauseMs:   a.cfg.TakeoverPause.Milliseconds(),
+			OwnerPerHour:      a.cfg.OwnerPerHour,
 		},
 		PausedChats: []domain.AutoReplyChatView{},
 	}
@@ -501,6 +560,12 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 	}
 	for _, c := range counts {
 		if *c.dst, err = c.count(c.since); err != nil {
+			return out, nil, err
+		}
+	}
+	if a.cfg.OwnerJID != "" {
+		out.Owner = domain.Ptr(phone.Mask(a.cfg.OwnerJID))
+		if out.Counters.OwnerSentLastHour, _, err = a.g.store.CountAutoReplySendsToChatsSince(a.ownerAddresses(ctx), now-oneHourMs); err != nil {
 			return out, nil, err
 		}
 	}

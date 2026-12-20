@@ -12,6 +12,7 @@ var autoReplyVars = []string{
 	"WA_BRIDGE_TOKEN", "WA_AUTOREPLY_ENABLED", "WA_AUTOREPLY_PER_HOUR", "WA_AUTOREPLY_PER_DAY",
 	"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS", "WA_AUTOREPLY_INBOUND_WINDOW_SECONDS",
 	"WA_AUTOREPLY_MAX_CHARS", "WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES",
+	"WA_AUTOREPLY_OWNER_JID", "WA_AUTOREPLY_OWNER_PER_HOUR",
 }
 
 func TestAutoReplyDefaultsOff(t *testing.T) {
@@ -24,6 +25,7 @@ func TestAutoReplyDefaultsOff(t *testing.T) {
 	want := AutoReply{
 		TokenPath: filepath.Join(instance, "autoreply-token"), PerHour: 60, PerDay: 300,
 		ChatMinInterval: 20 * time.Second, InboundWindow: 10 * time.Minute, MaxChars: 1500, TakeoverPause: 12 * time.Hour,
+		OwnerPerHour: 20,
 	}
 	if a != want {
 		t.Fatalf("got %+v\nwant %+v", a, want)
@@ -80,6 +82,8 @@ func TestAutoReplyRejectsInvalidValues(t *testing.T) {
 		"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS":    "0",
 		"WA_AUTOREPLY_MAX_CHARS":                 "x",
 		"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES":    "0",
+		"WA_AUTOREPLY_OWNER_PER_HOUR":            "0",
+		"WA_AUTOREPLY_OWNER_JID":                 "120363000000000001@g.us",
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -123,5 +127,26 @@ func TestAutoReplyTokenModeIsFixed(t *testing.T) {
 	again, err := Load()
 	if err != nil || len(again.Warnings) != 0 {
 		t.Fatalf("second load warnings %q %v", again.Warnings, err)
+	}
+}
+
+func TestAutoReplyOwnerJID(t *testing.T) {
+	for raw, want := range map[string]string{
+		" 5551999990000@s.whatsapp.net ": "5551999990000@s.whatsapp.net",
+		"123456789012345@LID":            "123456789012345@lid",
+	} {
+		isolateEnv(t, autoReplyVars...)
+		t.Setenv("WA_AUTOREPLY_OWNER_JID", raw)
+		c, err := Load()
+		if err != nil || c.AutoReply.OwnerJID != want {
+			t.Fatalf("%q: %q %v", raw, c.AutoReply.OwnerJID, err)
+		}
+	}
+	for _, bad := range []string{"+55 51 99999-0000", "5551999990000:3@s.whatsapp.net", "status@broadcast", "abc@lid"} {
+		isolateEnv(t, autoReplyVars...)
+		t.Setenv("WA_AUTOREPLY_OWNER_JID", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "WA_AUTOREPLY_OWNER_JID") {
+			t.Fatalf("%q: err = %v", bad, err)
+		}
 	}
 }

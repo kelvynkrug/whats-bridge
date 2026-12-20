@@ -85,7 +85,13 @@ type AutoReply struct {
 	// TakeoverPause is how long a message from the account sent by anything else pauses
 	// the mode in that chat, counted from the message.
 	TakeoverPause time.Duration
+	// OwnerJID is the owner's own chat (WA_AUTOREPLY_OWNER_JID), empty when none. The mode
+	// may write to it without a message to answer, up to OwnerPerHour an hour.
+	OwnerJID     string
+	OwnerPerHour int
 }
+
+var ownerJIDPattern = regexp.MustCompile(`^[0-9]{5,20}@(s\.whatsapp\.net|lid)$`)
 
 // Config is the resolved configuration of one daemon instance.
 type Config struct {
@@ -279,6 +285,7 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 		{"WA_AUTOREPLY_PER_HOUR", 60, 1, &a.PerHour},
 		{"WA_AUTOREPLY_PER_DAY", 300, 1, &a.PerDay},
 		{"WA_AUTOREPLY_MAX_CHARS", 1500, 1, &a.MaxChars},
+		{"WA_AUTOREPLY_OWNER_PER_HOUR", 20, 1, &a.OwnerPerHour},
 	}
 	for _, i := range ints {
 		if *i.dst, err = intEnv(i.name, i.fallback, i.min); err != nil {
@@ -302,6 +309,10 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 			return a, nil, err
 		}
 		*d.dst = time.Duration(n) * d.unit
+	}
+	a.OwnerJID = strings.ToLower(strings.TrimSpace(os.Getenv("WA_AUTOREPLY_OWNER_JID")))
+	if a.OwnerJID != "" && !ownerJIDPattern.MatchString(a.OwnerJID) {
+		return a, nil, fmt.Errorf("WA_AUTOREPLY_OWNER_JID must be a phone JID (digits@s.whatsapp.net) or a LID (digits@lid), without a device suffix")
 	}
 	if a.PerDay < a.PerHour {
 		return a, nil, fmt.Errorf("WA_AUTOREPLY_PER_DAY (%d) is below WA_AUTOREPLY_PER_HOUR (%d)", a.PerDay, a.PerHour)
