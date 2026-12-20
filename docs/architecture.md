@@ -205,6 +205,8 @@ earlier bridge ([ADR 0009](adr/0009-run-side-by-side-with-the-earlier-bridge.md)
 | `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | the latest message of the chat must be inbound and at most this old |
 | `WA_AUTOREPLY_MAX_CHARS` | `1500` | longest autoreply text, in characters |
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | pause of the mode in a chat after a human message there |
+| `WA_AUTOREPLY_OWNER_JID` | empty | the owner's chat, which the mode may write to without a message to answer |
+| `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages of the mode to the owner's chat per hour |
 | `WA_HISTORY_DAYS` | `7` | days of history requested at pairing (`0` disables) |
 | `WA_DEVICE_NAME` | `whats-bridge` | name under "Linked devices" on the phone (up to 40 characters); applies to the next pairing only |
 | `WA_MEDIA_CONCURRENCY` | `10` | media items processed at the same time (each whisper run loads the model) |
@@ -817,7 +819,10 @@ reading delay; a refusal ends the send `cancelled` with `reason: "autoreply_held
 the mode, pausing a chat and a takeover also cancel the running autoreply sends of their
 scope with `CancelAutoReplies`, through the same cancel function as `POST /send/cancel`.
 A reply is refused with `AUTOREPLY_ALREADY_ANSWERED` while another reply to the chat is not
-final, or when the mode delivered a message after the latest inbound one.
+final, or when the mode delivered a message after the latest inbound one. For the owner's
+chat (`WA_AUTOREPLY_OWNER_JID`, matched by the configured address, its canonical chat and
+its other address) the inbound checks are skipped and `auto_owner` is added on top of the
+mode's limits.
 
 ### Cancellation
 

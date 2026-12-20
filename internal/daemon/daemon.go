@@ -24,6 +24,7 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/media"
 	"github.com/kelvynkrug/whats-bridge/internal/media/outbound"
 	"github.com/kelvynkrug/whats-bridge/internal/metrics"
+	"github.com/kelvynkrug/whats-bridge/internal/phone"
 	"github.com/kelvynkrug/whats-bridge/internal/send"
 	"github.com/kelvynkrug/whats-bridge/internal/status"
 	"github.com/kelvynkrug/whats-bridge/internal/store"
@@ -154,6 +155,10 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 	if cfg.AutoReply.Enabled {
 		log.Warn("autoreply mode enabled: POST /auto/reply sends without a human approving each message",
 			"tokenPath", cfg.AutoReply.TokenPath)
+		if cfg.AutoReply.OwnerJID != "" {
+			log.Info("autoreply may write to the owner's chat without a message to answer",
+				"owner", phone.Mask(cfg.AutoReply.OwnerJID), "perHour", cfg.AutoReply.OwnerPerHour)
+		}
 		if cfg.AutoReply.PerHour > autoReplyHighPerHour || cfg.AutoReply.PerDay > autoReplyHighPerDay {
 			log.Warn("autoreply limits are very high; an account that answers this much can be restricted by WhatsApp",
 				"perHour", cfg.AutoReply.PerHour, "perDay", cfg.AutoReply.PerDay)

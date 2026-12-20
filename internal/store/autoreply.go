@@ -83,6 +83,23 @@ func (s *Store) LastAutoReplySendToChatAt(chatJID string) (*int64, error) {
 	return ts, err
 }
 
+// CountAutoReplySendsToChatsSince counts the autoreply sends to any of chats started at or
+// after sinceMs, and returns the oldest of them.
+func (s *Store) CountAutoReplySendsToChatsSince(chats []string, sinceMs int64) (int, *int64, error) {
+	if len(chats) == 0 {
+		return 0, nil, nil
+	}
+	args := []any{sinceMs}
+	for _, c := range chats {
+		args = append(args, c)
+	}
+	var n int
+	var oldest *int64
+	err := s.r.QueryRow(`SELECT COUNT(*), MIN(started_at) FROM sends WHERE auto_reply = 1 AND started_at >= ?
+		AND chat_jid IN (`+placeholders(len(chats))+`)`, args...).Scan(&n, &oldest)
+	return n, oldest, err
+}
+
 // PendingAutoReplySendsToChat counts the autoreply sends to chatJID that did not reach a
 // final stage yet: queued, waiting for their turn or sending.
 func (s *Store) PendingAutoReplySendsToChat(chatJID string) (int, error) {

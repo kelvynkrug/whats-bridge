@@ -114,7 +114,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `DELETE_WINDOW_EXPIRED` | 409 | delete | more than 2 days since the message was sent |
 | `WRONG_DRAFT_ACTION` | 409 | confirms | the draft belongs to another action. `detail.action` says which; the draft stays valid |
 | `CONFIRMATION_REQUIRED` | 428 | `/send/confirm`, `/gate/drafts/:id/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
-| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm`, `/auto/reply` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs`. On `/auto/reply` the mode's own limits add `auto_hour`, `auto_day` and `auto_chat`, all with `detail.retryAfterMs` |
+| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm`, `/auto/reply` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs`. On `/auto/reply` the mode's own limits add `auto_hour`, `auto_day`, `auto_chat` and `auto_owner`, all with `detail.retryAfterMs` |
 | `TOO_MANY_STREAMS` | 429 | `/events` | 20 event streams are already open |
 | `PROFILE_CHANGE_FAILED` | 502 | `/profile/confirm` | WhatsApp refused one field. `detail.failed` names it; `detail.changed` lists the fields already applied |
 | `INTERNAL` | 500 | any route | unexpected failure, including WhatsApp not connected. Details are in the log under the `X-Trace-Id` |
@@ -850,6 +850,16 @@ hand or by itself), pausing a chat and a takeover also cancel at once the replie
 running in their scope, like `POST /send/cancel`: a bubble on its way still arrives,
 nothing after it does. `autoreply.paused` reports how many in `detail.cancelled`.
 
+#### The owner's chat
+
+With `WA_AUTOREPLY_OWNER_JID` set, the mode may also write to that one chat, the owner's own
+number, without a message to answer (to ask the owner how to proceed). For that chat
+`AUTOREPLY_NOT_INBOUND`, `AUTOREPLY_INBOUND_STALE` and `AUTOREPLY_ALREADY_ANSWERED` do not
+apply; every other check above does, and `RATE_LIMITED` with `detail.scope: "auto_owner"`
+caps it at `WA_AUTOREPLY_OWNER_PER_HOUR`, inside the mode's own limits. The owner is matched
+under both of their addresses (phone JID and LID). Nothing in the request selects it: any
+other chat follows the normal rules.
+
 ### GET /auto
 
 The state of the mode, with the API token. `?chat=<jid>` adds the state of that chat.
@@ -867,24 +877,29 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
     "chatMinIntervalMs": 20000,
     "inboundWindowMs": 600000,
     "maxChars": 1500,
-    "takeoverPauseMs": 43200000
+    "takeoverPauseMs": 43200000,
+    "ownerPerHour": 20
   },
   "counters": {
     "sentLastHour": 4,
     "sentLastDay": 31,
     "refusedLastHour": 2,
     "attemptsInWindow": 1,
-    "failedInWindow": 0
+    "failedInWindow": 0,
+    "ownerSentLastHour": 1
   },
   "pausedChats": [
     { "chatJid": "5511999998888@s.whatsapp.net", "paused": true, "reason": "manual", "pausedUntil": null }
   ],
+  "owner": "+55 51 ****-0000",
   "chat": null
 }
 ```
 
 `enabled` is `WA_AUTOREPLY_ENABLED`; `paused` is the global switch, kept across restarts;
-`active` is both together. `counters.attemptsInWindow` and `counters.failedInWindow` are the
+`active` is both together. `owner` is the owner's chat, masked, or `null` when
+`WA_AUTOREPLY_OWNER_JID` is empty; `limits.ownerPerHour` and `counters.ownerSentLastHour`
+are its limit and use. `counters.attemptsInWindow` and `counters.failedInWindow` are the
 replies of the last 10 minutes and how many failed to send, what the automatic pause looks
 at. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
 (`{ chatJid, paused, reason, pausedUntil }`, `reason` being `manual`, `takeover` or `null`),
@@ -913,7 +928,7 @@ chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
 
 | Action | When | `detail` |
 |---|---|---|
-| `autoreply.sent` | a reply was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId` |
+| `autoreply.sent` | a reply was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, and `owner: true` for a message to the owner's chat |
 | `autoreply.refused` | a reply was refused | `code`, and `scope` for `RATE_LIMITED` |
 | `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
 | `autoreply.resumed` | the mode or a chat was resumed | `scope` |

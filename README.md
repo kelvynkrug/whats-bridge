@@ -146,6 +146,8 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | only answers a chat whose latest message is from the other person and at most this old |
 | `WA_AUTOREPLY_MAX_CHARS` | `1500` | longest reply |
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | after you answer a chat yourself, the mode stays out of it this long |
+| `WA_AUTOREPLY_OWNER_JID` | empty | your own number, which the mode may write to without a message to answer (to ask you something) |
+| `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages to your number per hour |
 
 **Retention**
 

@@ -563,6 +563,7 @@ type AutoReplyLimits struct {
 	InboundWindowMs   int64 `json:"inboundWindowMs"`
 	MaxChars          int   `json:"maxChars"`
 	TakeoverPauseMs   int64 `json:"takeoverPauseMs"`
+	OwnerPerHour      int   `json:"ownerPerHour"`
 }
 
 // AutoReplyCounters count the autoreply mode's recent activity.
@@ -574,6 +575,8 @@ type AutoReplyCounters struct {
 	// AttemptsInWindow and FailedInWindow are what the automatic pause looks at.
 	AttemptsInWindow int `json:"attemptsInWindow"`
 	FailedInWindow   int `json:"failedInWindow"`
+	// OwnerSentLastHour counts the messages to the owner's chat in the last hour.
+	OwnerSentLastHour int `json:"ownerSentLastHour"`
 }
 
 // AutoReplyChatView is the autoreply state of one chat.
@@ -596,4 +599,6 @@ type AutoReplyStatus struct {
 	Limits       AutoReplyLimits     `json:"limits"`
 	Counters     AutoReplyCounters   `json:"counters"`
 	PausedChats  []AutoReplyChatView `json:"pausedChats"`
+	// Owner is the masked owner's chat (WA_AUTOREPLY_OWNER_JID), null when none.
+	Owner *string `json:"owner"`
 }

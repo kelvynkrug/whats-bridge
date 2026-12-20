@@ -141,6 +141,11 @@ func (a *app) printAuto(st autoStatusResponse) {
 	a.say("   refused in the last hour: %d", n.RefusedLastHour)
 	a.say("   failed to send in the last 10 min: %d of %d", n.FailedInWindow, n.AttemptsInWindow)
 	a.say("   chats paused by hand: %d", len(st.PausedChats))
+	if st.Owner != nil {
+		a.say("   owner: %s, %d messages in the last hour (limit %d)", *st.Owner, n.OwnerSentLastHour, l.OwnerPerHour)
+	} else {
+		a.say("   owner: none (WA_AUTOREPLY_OWNER_JID)")
+	}
 	if st.Chat != nil {
 		a.printAutoChat(*st.Chat)
 	}

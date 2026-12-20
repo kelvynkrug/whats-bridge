@@ -224,6 +224,8 @@ with the mode on.
 | `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | the latest message of the chat must be from the other person and at most this old |
 | `WA_AUTOREPLY_MAX_CHARS` | `1500` | longest reply, in characters |
 | `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | how long the mode stays out of a chat after a human answers in it |
+| `WA_AUTOREPLY_OWNER_JID` | empty | your own number (`<digits>@s.whatsapp.net` or `<digits>@lid`), which the mode may write to without a message to answer |
+| `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages to that chat per hour, also counted in the limits above |
 
 These limits are separate from the gate's: replies do not count in `WA_SENDS_PER_HOUR` and
 `WA_SENDS_PER_DAY`, and the gate's sends do not count in these. Everything else of the gate
@@ -236,6 +238,22 @@ reply to a chat is on its way, or after it was delivered, another one for the sa
 refused with `AUTOREPLY_ALREADY_ANSWERED` until the person writes again. The daemon logs a
 warning at boot when `WA_AUTOREPLY_PER_HOUR` is above 600 or `WA_AUTOREPLY_PER_DAY` above
 5000.
+
+**Your own chat.** So the program can ask you when it cannot solve something, set
+`WA_AUTOREPLY_OWNER_JID` to your personal number as the account sees it, in the instance
+`.env`, and restart. Copy the JID from the chat list (`GET /chats`, or `wa_list_chats` with
+the API token) instead of typing the number: the account may know you by a LID, and the
+mode decides who the owner is by the chat the message really goes to, so a typed phone JID
+that the account maps to another address does not count as the owner. Your number must have talked to the account before (otherwise
+`NEVER_CONTACTED` refuses it). For that chat alone the mode does not wait for a message to
+answer; pauses, takeover, the blocklist, quiet hours and the limits still apply, plus
+`WA_AUTOREPLY_OWNER_PER_HOUR`. That limit counts every message of the mode to your chat,
+under both of your addresses, whatever it was about. Those messages also use up
+`WA_AUTOREPLY_PER_HOUR`, `WA_AUTOREPLY_PER_DAY` and the per chat intervals: when the general
+limits are reached, the program cannot ask you anything either until they free up. Your answers there are ordinary messages to the account,
+never a takeover. Answering from the account's phone in that chat is a takeover, as
+anywhere. `whats-bridge auto status` shows the owner, masked, and how many messages went to
+it in the last hour.
 
 **Taking over a chat.** Answer from the phone (or the dashboard, or any agent through the
 gate) and the mode stays out of that chat for `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`, counted

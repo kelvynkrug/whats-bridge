@@ -35,9 +35,12 @@ type fakeConn struct {
 	participants []domain.GroupParticipant
 	quotes       map[string]*whatsapp.QuoteRef
 	lids         map[string]string
-	sendErr      error
-	profileErr   error
-	profileFail  string
+	// pnForLID, when set, answers OtherAddress for a LID before the reverse of lids, to
+	// build a mapping that is not symmetric.
+	pnForLID    map[string]string
+	sendErr     error
+	profileErr  error
+	profileFail string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
 	// record, when set, stores each sent text like the real connection does.
@@ -126,6 +129,9 @@ func (f *fakeConn) SetTyping(_ context.Context, chatJID string, typing bool) err
 func (f *fakeConn) OtherAddress(_ context.Context, jid string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if pn, ok := f.pnForLID[jid]; ok {
+		return pn
+	}
 	if lid, ok := f.lids[jid]; ok {
 		return lid
 	}
