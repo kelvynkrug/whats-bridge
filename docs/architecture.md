@@ -130,12 +130,13 @@ server info and the CLI all report that same value.
 ├── account.json          optional: { "label", "description", "color" } of this account
 ├── .env                  optional: variables for this instance only
 ├── token                 HTTP Bearer token, generated on first boot, mode 600
+├── autoreply-token       token of the autoreply mode, created when the mode is first enabled, mode 600
 └── .lock                 flock held by the running daemon
 ```
 
 `session.db` replaces the Baileys `auth/` directory of the earlier bridge. Anyone holding it
 can act as the linked device, so it is treated exactly like a password: never read, printed, copied into
-bug reports or committed. The same applies to `token`.
+bug reports or committed. The same applies to `token` and `autoreply-token`.
 
 One daemon serves exactly one WhatsApp account. More numbers means more instances, each
 with its own `WA_BRIDGE_HOME` and `WA_BRIDGE_PORT`.
@@ -197,6 +198,13 @@ earlier bridge ([ADR 0009](adr/0009-run-side-by-side-with-the-earlier-bridge.md)
 | `WA_CHAT_MIN_INTERVAL_SECONDS` | `30` | minimum interval between sends to the same chat (`0` disables) |
 | `WA_SEND_GAP_MIN_SECONDS` | `60` | sends go out one at a time; before a send to someone other than the last recipient, a random wait of at least this much after the last send ended (`0` with the max at `0` disables) |
 | `WA_SEND_GAP_MAX_SECONDS` | `90` | upper bound of that random wait |
+| `WA_AUTOREPLY_ENABLED` | `false` | turns the autoreply mode on ([ADR 0013](adr/0013-autoreply-mode-for-a-trusted-executor.md)) |
+| `WA_AUTOREPLY_PER_HOUR` | `60` | autoreply sends in the last hour |
+| `WA_AUTOREPLY_PER_DAY` | `300` | autoreply sends in the last 24 hours; at least the hourly limit |
+| `WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS` | `20` | minimum interval between two autoreply sends in the same chat (`0` disables) |
+| `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | the latest message of the chat must be inbound and at most this old |
+| `WA_AUTOREPLY_MAX_CHARS` | `1500` | longest autoreply text, in characters |
+| `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | pause of the mode in a chat after a human message there |
 | `WA_HISTORY_DAYS` | `7` | days of history requested at pairing (`0` disables) |
 | `WA_DEVICE_NAME` | `whats-bridge` | name under "Linked devices" on the phone (up to 40 characters); applies to the next pairing only |
 | `WA_MEDIA_CONCURRENCY` | `10` | media items processed at the same time (each whisper run loads the model) |
@@ -522,7 +530,7 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 7. Column order and names match the original schema,
+This is the schema after migration 8. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql
@@ -565,7 +573,21 @@ CREATE TABLE IF NOT EXISTS sends (
   started_at INTEGER NOT NULL, finished_at INTEGER, stage TEXT NOT NULL,
   bubbles_total INTEGER, bubbles_sent INTEGER, cancelled INTEGER NOT NULL DEFAULT 0,
   message_ids_json TEXT,
-  first_contact INTEGER NOT NULL DEFAULT 0); -- migration 4
+  first_contact INTEGER NOT NULL DEFAULT 0,  -- migration 4
+  auto_reply INTEGER NOT NULL DEFAULT 0);    -- migration 8
+CREATE INDEX IF NOT EXISTS idx_sends_auto_started ON sends(auto_reply, started_at);
+
+-- migration 8: the autoreply mode (ADR 0013)
+CREATE TABLE IF NOT EXISTS autoreply_messages (
+  message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, send_id TEXT NOT NULL,
+  ts INTEGER NOT NULL);                      -- messages the mode sent
+CREATE INDEX IF NOT EXISTS idx_autoreply_messages_chat ON autoreply_messages(chat_jid);
+CREATE TABLE IF NOT EXISTS autoreply_chats (
+  chat_jid TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, paused_until INTEGER,
+  resumed_at INTEGER, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS autoreply_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1), paused INTEGER NOT NULL DEFAULT 0,
+  reason TEXT, changed_at INTEGER NOT NULL); -- the global switch
 
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, trace_id TEXT,
@@ -599,6 +621,7 @@ published step is never edited.
 | 5 | deletes `unknown` rows that are album headers or media copies (HD, motion photo) stored before the ingestion filter existed |
 | 6 | `messages.edited_at` and `messages.deleted_at` columns (idempotent). Edits and revokes stored as `unknown` are reapplied at boot by `reapplyStoredChanges`, which can read the content |
 | 7 | `contacts.saved_name` column (idempotent), the name saved in the address book. It is filled from the session store on the next connect and whenever the address book finishes a full sync |
+| 8 | `sends.auto_reply` column (idempotent) with its index, and the `autoreply_messages`, `autoreply_chats` and `autoreply_state` tables of the autoreply mode |
 
 Steps 3 and 5 match on `raw_json` with `json_valid` guards, both by enum name and by enum
 number; invalid `raw_json` is left alone.
@@ -761,6 +784,40 @@ The dashboard can list and discard drafts, and confirm send drafts by their opaq
 with the same checks as a confirm by token; see
 [`http-api.md`](http-api.md#dashboard-and-the-confirm-token) and
 [ADR 0011](adr/0011-let-the-dashboard-confirm-sends.md).
+
+### Autoreply
+
+`send.AutoReply` (`internal/send/autoreply.go`) is the autoreply mode
+([ADR 0013](adr/0013-autoreply-mode-for-a-trusted-executor.md)). It runs its own checks
+(switch, direct chat, text, blocklist, manual pause, takeover, latest message inbound and
+recent, quote in the same chat, its own limits), then drafts and confirms through the gate
+(`DraftAutoReply`, `ConfirmAutoReply`) under the agent `autoreply`. The draft payload and the
+`sends` row carry an internal `auto_reply` flag, never derived from the agent name, so:
+
+- the gate's `hour` and `day` limits skip it, and `CountSendsSince` (the gate's limit and
+  `sendsLastHour`) leaves its sends out; every other invariant above holds;
+- a draft of the mode is confirmed only by `ConfirmAutoReply`: `Confirm` and `ConfirmByID`
+  answer `DRAFT_NOT_FOUND`;
+- a draft with `NEVER_CONTACTED` or `QUIET_HOURS` is cancelled, never confirmed with
+  `acknowledge` or `urgent`.
+
+Each message the mode sends is recorded in `autoreply_messages`. A human takeover is derived
+from the store: the newest `from_me` message of the chat that is not in that table, after the
+chat's last manual resume, pauses the chat until it plus `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`.
+The gate reports sent messages and finished sends to an `Observer` (the mode), and the
+WhatsApp layer reports messages from the phone through `OnMessage`; both only add the
+`autoreply.takeover` audit event and the log line. A finished send that failed feeds the
+automatic pause (5 attempts and more than 20% failed in 10 minutes). The HTTP layer accepts
+the mode's token only on `/auto/reply` and nowhere else, compared in constant time, and
+records an API token call that claims `X-WA-Agent: autoreply` as `unknown`.
+
+A reply can wait in the queue for its turn. `runSend` asks the observer
+(`AllowAutoSend`) before the first bubble of an autoreply send, and also before the
+reading delay; a refusal ends the send `cancelled` with `reason: "autoreply_held"`. Pausing
+the mode, pausing a chat and a takeover also cancel the running autoreply sends of their
+scope with `CancelAutoReplies`, through the same cancel function as `POST /send/cancel`.
+A reply is refused with `AUTOREPLY_ALREADY_ANSWERED` while another reply to the chat is not
+final, or when the mode delivered a message after the latest inbound one.
 
 ### Cancellation
 

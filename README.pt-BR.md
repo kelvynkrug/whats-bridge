@@ -136,6 +136,18 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_SEND_MAX_DELAY_MS` | `45000` | teto do tempo de leitura e digitação simulado de um envio |
 | `WA_SEND_TYPING` | `false` | mostra você online e "digitando" enquanto o envio roda |
 
+**Resposta automática** (desligada por padrão; veja [`docs/operations.md`](docs/operations.md#autoreply-mode))
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `WA_AUTOREPLY_ENABLED` | `false` | deixa um programa local de confiança responder pessoas por `POST /auto/reply`, com token e limites próprios |
+| `WA_AUTOREPLY_PER_HOUR` | `60` | respostas por hora |
+| `WA_AUTOREPLY_PER_DAY` | `300` | respostas nas últimas 24 horas |
+| `WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS` | `20` | intervalo mínimo entre respostas na mesma conversa |
+| `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | só responde a conversa cuja última mensagem é da outra pessoa e tem no máximo essa idade |
+| `WA_AUTOREPLY_MAX_CHARS` | `1500` | resposta mais longa |
+| `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | depois que você responde a conversa, o modo fica fora dela por esse tempo |
+
 **Retenção**
 
 | Variável | Padrão | O que faz |

@@ -135,6 +135,18 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_SEND_MAX_DELAY_MS` | `45000` | cap on the simulated reading and typing time of one send |
 | `WA_SEND_TYPING` | `false` | show you online and "typing" while a send runs |
 
+**Autoreply** (off by default; see [`docs/operations.md`](docs/operations.md#autoreply-mode))
+
+| Variable | Default | What it does |
+|---|---|---|
+| `WA_AUTOREPLY_ENABLED` | `false` | lets a trusted local program answer people through `POST /auto/reply`, with its own token and limits |
+| `WA_AUTOREPLY_PER_HOUR` | `60` | replies per hour |
+| `WA_AUTOREPLY_PER_DAY` | `300` | replies per rolling 24 hours |
+| `WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS` | `20` | minimum interval between replies in the same chat |
+| `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | only answers a chat whose latest message is from the other person and at most this old |
+| `WA_AUTOREPLY_MAX_CHARS` | `1500` | longest reply |
+| `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | after you answer a chat yourself, the mode stays out of it this long |
+
 **Retention**
 
 | Variable | Default | What it does |

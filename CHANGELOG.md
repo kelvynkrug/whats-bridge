@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the phone instead of scanning the QR, backed by `POST /session/pair-code`.
 - `wa_set_profile`: change the account's name, about text or photo through the two step
   gate, backed by `POST /profile/draft` and `POST /profile/confirm` (ADR 0012).
+- Autoreply mode, off by default (`WA_AUTOREPLY_ENABLED`): a trusted local program answers
+  a person who just wrote through `POST /auto/reply`, with its own token
+  (`autoreply-token`), its own limits, a pause per chat when a human answers, a global
+  switch that survives restarts (`whats-bridge auto on|off|status`, `GET /auto`,
+  `POST /auto/pause`, `POST /auto/resume`, `POST /auto/chats/:jid/pause|resume`), an
+  automatic pause after send failures and `autoreply.*` audit events. No MCP tool reaches
+  it (ADR 0013).
 
 ### Changed
 

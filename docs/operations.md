@@ -23,6 +23,7 @@ them.
 | `whats-bridge status` | process, port and WhatsApp session state |
 | `whats-bridge logs` | follows the daemon log |
 | `whats-bridge token` | prints the API token (`-copy` copies it to the clipboard instead) |
+| `whats-bridge auto on\|off\|status` | resumes, pauses or shows the [autoreply mode](#autoreply-mode); `auto pause -chat <jid>` and `auto resume -chat <jid>` act on one chat |
 | `whats-bridge open` | opens the dashboard, already authenticated |
 | `whats-bridge pair` | shows a QR code to link the device; on a linked account it asks first, because relinking unlinks the current device (`-yes` skips the question) |
 | `whats-bridge doctor` | full health check of the installation |
@@ -195,6 +196,87 @@ same person, and the other way around. Blocked targets are refused both when dra
 when confirming. The file is read again within 5 seconds of a change. If it cannot be
 parsed, nobody in it is blocked and the daemon logs an error
 (`blocklist.json is invalid and is being ignored`), so check the log after editing it.
+
+## Autoreply mode
+
+The autoreply mode lets a local program you trust, such as a support bot, answer people
+through `POST /auto/reply` without you approving each message
+([ADR 0013](adr/0013-autoreply-mode-for-a-trusted-executor.md)). It is the opposite of the
+send gate's promise, so it is off unless you turn it on, per daemon.
+
+**Turning it on.** Put `WA_AUTOREPLY_ENABLED=true` in the instance `.env`
+(`$WA_BRIDGE_HOME/.env`) and restart that daemon. On the first boot with the mode on, the
+daemon creates the mode's token in `$WA_BRIDGE_HOME/autoreply-token` (mode `600`), separate
+from the API token in `token`, and logs a warning that the mode is on (with the path of the
+token, never the token). If the file has a mode other than `600`, the daemon fixes it at
+boot and logs a warning; `whats-bridge doctor` checks it too. Give that file to the program that answers, and only to it. The
+token works only on `POST /auto/reply`, and that route takes no other token. Never paste it
+into a prompt, an MCP configuration or a chat: the language model that writes the replies
+must not hold it. To change the token, stop the daemon, delete the file and start it again
+with the mode on.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WA_AUTOREPLY_ENABLED` | `false` | turns the mode on for this daemon |
+| `WA_AUTOREPLY_PER_HOUR` | `60` | replies in the last hour, across all chats |
+| `WA_AUTOREPLY_PER_DAY` | `300` | replies in the last 24 hours (at least the hourly limit) |
+| `WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS` | `20` | minimum interval between two replies in the same chat (`0` disables) |
+| `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` | `600` | the latest message of the chat must be from the other person and at most this old |
+| `WA_AUTOREPLY_MAX_CHARS` | `1500` | longest reply, in characters |
+| `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` | `720` | how long the mode stays out of a chat after a human answers in it |
+
+These limits are separate from the gate's: replies do not count in `WA_SENDS_PER_HOUR` and
+`WA_SENDS_PER_DAY`, and the gate's sends do not count in these. Everything else of the gate
+still applies to each reply: the blocklist, the bubbles and the human delay, one send at a
+time with `WA_SEND_GAP_MIN_SECONDS` to `WA_SEND_GAP_MAX_SECONDS` between recipients, and
+`WA_CHAT_MIN_INTERVAL_SECONDS` (30 s by default) per chat, so the gap between two replies in
+one chat is the larger of the two intervals. The mode never starts a conversation and never
+answers in `WA_QUIET_HOURS`. It answers each message from the other person once: while a
+reply to a chat is on its way, or after it was delivered, another one for the same chat is
+refused with `AUTOREPLY_ALREADY_ANSWERED` until the person writes again. The daemon logs a
+warning at boot when `WA_AUTOREPLY_PER_HOUR` is above 600 or `WA_AUTOREPLY_PER_DAY` above
+5000.
+
+**Taking over a chat.** Answer from the phone (or the dashboard, or any agent through the
+gate) and the mode stays out of that chat for `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`, counted
+from your last message there. Nothing to switch: the daemon tells its own replies from
+yours. `whats-bridge auto status -chat <jid>` shows whether a chat is taken over.
+
+**Pausing.**
+
+```bash
+whats-bridge auto off                                   # pause the whole mode; survives restarts
+whats-bridge auto on                                    # resume it
+whats-bridge auto status                                # state, limits and counters
+whats-bridge auto pause -chat 5511999998888@s.whatsapp.net -minutes 60
+whats-bridge auto resume -chat 5511999998888@s.whatsapp.net
+```
+
+**What happens to replies in the queue.** A reply can wait a while before it goes out:
+behind another send, in the gap between recipients and in its human delay. `auto off`, the
+automatic pause, `auto pause -chat` and a takeover (your message in the chat) cancel the
+replies of their scope that are still waiting or sending; a bubble already on its way
+still arrives, nothing after it does. Every reply is also checked again right before its
+first message, so a pause that slipped in meanwhile holds it back too. A held reply ends
+`cancelled`, with `reason: "autoreply_held"` in its `send.cancelled` audit event, and is
+never sent later: after `auto on`, the program has to ask again.
+
+`auto pause -chat` without `-minutes` keeps the chat paused until `auto resume -chat`.
+Resuming a chat also ends a takeover. The commands use the API token and talk to the
+running daemon (`GET /auto`, `POST /auto/pause`, `POST /auto/resume` and
+`POST /auto/chats/:jid/pause|resume` in [`http-api.md`](http-api.md#autoreply)). To turn
+the mode off for good, remove `WA_AUTOREPLY_ENABLED` and restart.
+
+**Automatic pause.** When at least 5 replies started in the last 10 minutes and more than
+20% of them failed to send, the mode pauses itself, writes an `autoreply.paused` audit event
+with `reason: "send_failures"` and logs an error (`autoreply paused: too many replies failed to send`).
+Refusals by the mode's rules do not count. Check the session (`whats-bridge status`) and the
+log, then run `whats-bridge auto on`.
+
+**Watching it.** Every reply and refusal is in the audit (`GET /metrics/audit`):
+`autoreply.sent`, `autoreply.refused` with the code, `autoreply.paused`, `autoreply.resumed`
+and `autoreply.takeover`. The calls show up in the metrics under the agent `autoreply`. The
+text of a reply is never logged.
 
 ## Troubleshooting
 

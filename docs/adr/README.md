@@ -19,6 +19,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0010](0010-import-baileys-based-databases.md) | Import Baileys-based databases | Accepted |
 | [0011](0011-let-the-dashboard-confirm-sends.md) | Let the dashboard confirm sends | Accepted |
 | [0012](0012-change-the-profile-behind-the-gate.md) | Change the profile behind the gate | Accepted |
+| [0013](0013-autoreply-mode-for-a-trusted-executor.md) | Autoreply mode for a trusted executor | Accepted |
 
 ## Adding a record
 

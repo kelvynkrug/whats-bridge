@@ -45,6 +45,7 @@ Commands:
   open        open the dashboard in the browser, already authenticated
   pair        show a QR code in the terminal to link the device (-phone: a code to type)
   doctor      full health check of the installation
+  auto        on|off|status of the autoreply mode; pause|resume -chat <jid> for one chat
   service     install|status|uninstall the launchd or systemd user service
   import      import the state folder of a Baileys-based bridge (-from <dir>)
   daemon      run the daemon in the foreground (what services and Docker run)
@@ -150,6 +151,8 @@ func (a *app) main(args []string) int {
 		err = a.cmdPair(rest)
 	case "doctor":
 		err = a.cmdDoctor(rest)
+	case "auto":
+		err = a.cmdAuto(rest)
 	case "service":
 		err = a.cmdService(rest)
 	case "import":

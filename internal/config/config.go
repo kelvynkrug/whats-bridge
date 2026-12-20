@@ -64,8 +64,33 @@ func (q QuietHours) Contains(t time.Time) bool {
 	return m >= q.StartMinute && m < q.EndMinute
 }
 
+// AutoReply configures the autoreply mode (ADR 0013): sends without a human per message,
+// for a trusted local executor holding its own token. Off by default.
+type AutoReply struct {
+	Enabled bool
+	// TokenPath holds the mode's own Bearer token, accepted only on POST /auto/reply.
+	TokenPath string
+	// Token is empty while the mode was never enabled for this state folder.
+	Token string
+	// PerHour and PerDay cap the mode's replies; the gate's hourly and daily limits do not
+	// count them.
+	PerHour int
+	PerDay  int
+	// ChatMinInterval is the shortest gap between two replies in the same chat.
+	ChatMinInterval time.Duration
+	// InboundWindow is how old the chat's latest message, from the other person, may be.
+	InboundWindow time.Duration
+	// MaxChars caps the reply text, in characters.
+	MaxChars int
+	// TakeoverPause is how long a message from the account sent by anything else pauses
+	// the mode in that chat, counted from the message.
+	TakeoverPause time.Duration
+}
+
 // Config is the resolved configuration of one daemon instance.
 type Config struct {
+	// Warnings are problems Load fixed or could not fix, for the daemon to log at boot.
+	Warnings      []string
 	Home          string
 	DBPath        string
 	SessionDBPath string
@@ -106,6 +131,7 @@ type Config struct {
 	LogLevel         string
 	ProtocolDebug    bool
 	Account          Account
+	AutoReply        AutoReply
 }
 
 // HomeDir resolves the state directory from WA_BRIDGE_HOME or the default.
@@ -228,7 +254,80 @@ func Load() (*Config, error) {
 	if c.Token, err = loadOrCreateToken(c.TokenPath); err != nil {
 		return nil, err
 	}
+	if c.AutoReply, c.Warnings, err = loadAutoReply(home, c.Token); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+// loadAutoReply reads the WA_AUTOREPLY_* variables. The token file is created only once
+// the mode is enabled, and is read whenever it exists, so a token handed out before the
+// mode was turned off gets AUTOREPLY_DISABLED instead of 401.
+func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
+	a := AutoReply{TokenPath: filepath.Join(home, "autoreply-token")}
+	var warnings []string
+	var err error
+	if a.Enabled, err = boolEnv("WA_AUTOREPLY_ENABLED", false); err != nil {
+		return a, nil, err
+	}
+	ints := []struct {
+		name     string
+		fallback int
+		min      int
+		dst      *int
+	}{
+		{"WA_AUTOREPLY_PER_HOUR", 60, 1, &a.PerHour},
+		{"WA_AUTOREPLY_PER_DAY", 300, 1, &a.PerDay},
+		{"WA_AUTOREPLY_MAX_CHARS", 1500, 1, &a.MaxChars},
+	}
+	for _, i := range ints {
+		if *i.dst, err = intEnv(i.name, i.fallback, i.min); err != nil {
+			return a, nil, err
+		}
+	}
+	durations := []struct {
+		name     string
+		fallback int
+		min      int
+		unit     time.Duration
+		dst      *time.Duration
+	}{
+		{"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS", 20, 0, time.Second, &a.ChatMinInterval},
+		{"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS", 600, 1, time.Second, &a.InboundWindow},
+		{"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES", 720, 1, time.Minute, &a.TakeoverPause},
+	}
+	for _, d := range durations {
+		n, err := intEnv(d.name, d.fallback, d.min)
+		if err != nil {
+			return a, nil, err
+		}
+		*d.dst = time.Duration(n) * d.unit
+	}
+	if a.PerDay < a.PerHour {
+		return a, nil, fmt.Errorf("WA_AUTOREPLY_PER_DAY (%d) is below WA_AUTOREPLY_PER_HOUR (%d)", a.PerDay, a.PerHour)
+	}
+
+	if data, err := os.ReadFile(a.TokenPath); err == nil {
+		a.Token = strings.TrimSpace(string(data))
+		if info, err := os.Stat(a.TokenPath); err == nil && info.Mode().Perm() != 0o600 {
+			if err := os.Chmod(a.TokenPath, 0o600); err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s has mode %o and could not be fixed: %v", a.TokenPath, info.Mode().Perm(), err))
+			} else {
+				warnings = append(warnings, fmt.Sprintf("%s had mode %o; changed to 600", a.TokenPath, info.Mode().Perm()))
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return a, nil, err
+	}
+	if a.Token == "" && a.Enabled {
+		if a.Token, err = createToken(a.TokenPath); err != nil {
+			return a, nil, err
+		}
+	}
+	if a.Token != "" && a.Token == apiToken {
+		return a, nil, fmt.Errorf("%s holds the same token as the API; delete it and restart to get a new one", a.TokenPath)
+	}
+	return a, warnings, nil
 }
 
 // RestrictStateDir applies chmod 700 to the state directory and 600 to the session
@@ -430,6 +529,11 @@ func loadOrCreateToken(path string) (string, error) {
 			return t, nil
 		}
 	}
+	return createToken(path)
+}
+
+// createToken writes a new random token to path with mode 600.
+func createToken(path string) (string, error) {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err

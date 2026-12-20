@@ -300,5 +300,5 @@ func (g *Gate) ConfirmByID(ctx context.Context, id string, urgent bool, acknowle
 	if d.Agent != nil {
 		approval["draftedBy"] = *d.Agent
 	}
-	return g.confirm(ctx, d.ConfirmToken, urgent, acknowledge, agent, approval)
+	return g.confirm(ctx, d.ConfirmToken, urgent, acknowledge, agent, approval, false)
 }
