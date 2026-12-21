@@ -12,8 +12,8 @@ import (
 )
 
 // The stages of the autoreply mode (ADR 0016): the bot marks where each conversation is with
-// one of the labels listed in WA_AUTOREPLY_STAGES. The labels are the owner's, created on
-// the phone, and the bot reaches no other.
+// one of the labels listed in WA_AUTOREPLY_STAGES. The labels are the owner's, and the bot
+// neither creates them nor reaches any other.
 
 // SetStage puts a person's chat in a stage: the label of the stage goes on, and the labels
 // of the other stages come off. Labels that are not stages stay as they are.
@@ -84,8 +84,49 @@ func (a *AutoReply) SetStage(ctx context.Context, in domain.StageInput) (domain.
 	return out, nil
 }
 
+// CreateStageLabels creates on the account the labels of the stages that do not have one, and
+// returns their names. It is for the owner: the autoreply token does not reach it.
+func (a *AutoReply) CreateStageLabels(ctx context.Context, agent string) ([]string, error) {
+	created := []string{}
+	if !a.cfg.Enabled {
+		return created, autoRefusal(http.StatusConflict, "AUTOREPLY_DISABLED",
+			"the autoreply mode is disabled on this daemon: set WA_AUTOREPLY_ENABLED=true and restart it")
+	}
+	if len(a.cfg.Stages) == 0 {
+		return created, autoRefusal(http.StatusConflict, "AUTOREPLY_STAGES_NOT_SET",
+			"no stage is configured on this daemon (WA_AUTOREPLY_STAGES)")
+	}
+	stages, synced, err := a.stages()
+	if err != nil {
+		return created, err
+	}
+	if !synced {
+		return created, apperr.Conflict("LABELS_NOT_SYNCED", "the labels of the account were not read from WhatsApp yet; try again later")
+	}
+	var missing []string
+	for _, s := range stages {
+		if !s.HasLabel {
+			missing = append(missing, s.Name)
+		}
+	}
+	if len(missing) == 0 {
+		return created, nil
+	}
+	labels, err := a.g.conn.CreateLabels(ctx, missing)
+	for _, l := range labels {
+		created = append(created, l.Name)
+	}
+	if len(created) > 0 {
+		a.g.record(domain.AuditEvent{
+			TS: a.g.nowMs(), TraceID: traceOf(ctx), Agent: agent, Action: domain.AuditAutoReplyLabels,
+			Outcome: domain.CallOK, Detail: map[string]any{"labels": created},
+		})
+	}
+	return created, err
+}
+
 func missingStageLabel(stage string, synced bool) *apperr.Error {
-	msg := fmt.Sprintf("the account has no label called %q: create it on the phone", stage)
+	msg := fmt.Sprintf("the account has no label called %q: create it on the phone or with 'whats-bridge auto create-labels'", stage)
 	if !synced {
 		msg = "the labels of the account were not read from WhatsApp yet; try again later"
 	}
@@ -137,5 +178,5 @@ func (a *AutoReply) CheckStages() {
 		a.g.log.Info("autoreply: every stage has its label on the account")
 		return
 	}
-	a.g.log.Warn("autoreply: stages without a label on the account; create them on the phone", "stages", list)
+	a.g.log.Warn("autoreply: stages without a label on the account; create them on the phone or with 'whats-bridge auto create-labels'", "stages", list)
 }

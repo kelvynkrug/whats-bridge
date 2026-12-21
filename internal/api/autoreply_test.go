@@ -36,6 +36,11 @@ func (a *stubAuto) SetStage(_ context.Context, in domain.StageInput) (domain.Sta
 	return domain.StageChange{ChatJID: in.ChatJID, Stage: in.Stage, Removed: []string{}, Changed: true}, a.err
 }
 
+func (a *stubAuto) CreateStageLabels(_ context.Context, agent string) ([]string, error) {
+	a.calls = append(a.calls, "create-labels "+agent)
+	return []string{"Novo"}, a.err
+}
+
 func (a *stubAuto) Status(_ context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error) {
 	a.calls = append(a.calls, "status "+chat)
 	var view *domain.AutoReplyChatView
@@ -415,5 +420,24 @@ func TestFollowUpRoute(t *testing.T) {
 	off, _ := newAutoServer(t, nil, autoToken)
 	if rec := callAs(t, off, autoToken, "POST", "/auto/follow-up", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`); errorCode(t, rec) != "AUTOREPLY_DISABLED" {
 		t.Fatalf("without the mode: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAutoStageLabels(t *testing.T) {
+	auto := &stubAuto{}
+	s, _ := newAutoServer(t, auto, autoToken)
+	const path = "/auto/stages/labels"
+	if rec := callAs(t, s, autoToken, "POST", path, ""); rec.Code != 403 || errorCode(t, rec) != "AUTOREPLY_TOKEN_NOT_ALLOWED" {
+		t.Fatalf("the bot must not create labels: %d %s", rec.Code, rec.Body)
+	}
+	if len(auto.calls) != 0 {
+		t.Fatalf("calls %v", auto.calls)
+	}
+	if rec := callAs(t, s, testToken, "POST", path, ""); rec.Code != 200 || rec.Body.String() != `{"created":["Novo"]}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	auto.err = apperr.Conflict("AUTOREPLY_STAGES_NOT_SET", "none")
+	if rec := callAs(t, s, testToken, "POST", path, ""); rec.Code != 409 || errorCode(t, rec) != "AUTOREPLY_STAGES_NOT_SET" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }

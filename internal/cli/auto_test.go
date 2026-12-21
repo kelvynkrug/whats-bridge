@@ -101,6 +101,24 @@ func TestAutoOnOffStatus(t *testing.T) {
 	}
 }
 
+func TestAutoCreateLabels(t *testing.T) {
+	for want, created := range map[string][]string{"labels created: Novo, Com o Kelvyn": {"Novo", "Com o Kelvyn"}, "every stage already has its label": {}} {
+		calls := startAutoDaemon(t, map[string]any{"created": created}, nil)
+		a, out, _ := testApp(t)
+		if code := a.main([]string{"auto", "create-labels"}); code != 0 || !strings.Contains(out.String(), want) {
+			t.Fatalf("exit %d:\n%s", code, out)
+		}
+		if got := strings.Join(*calls, "|"); got != "POST /auto/stages/labels" {
+			t.Fatalf("calls %q", got)
+		}
+	}
+	startAutoDaemon(t, nil, map[string]int{"/auto/stages/labels": 409})
+	a, _, _ := testApp(t)
+	if code := a.main([]string{"auto", "create-labels"}); code != exitFail {
+		t.Fatalf("a refusal exits %d", code)
+	}
+}
+
 func TestAutoStatusShowsStagesWithoutALabel(t *testing.T) {
 	st := autoStatus(false)
 	st["stages"] = []any{map[string]any{"name": "Novo", "hasLabel": true}, map[string]any{"name": "Proposta", "hasLabel": false}}

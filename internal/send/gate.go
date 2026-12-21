@@ -120,6 +120,8 @@ type Connection interface {
 	// LabelChat puts labels on a chat and takes others off, by label id, and returns what was
 	// not like that yet.
 	LabelChat(ctx context.Context, chatJID string, add, remove []string) (domain.LabelChange, error)
+	// CreateLabels creates the labels the account does not have yet and returns them.
+	CreateLabels(ctx context.Context, names []string) ([]domain.Label, error)
 	// ReachoutBlocked reports whether WhatsApp restricts the account from starting
 	// conversations, and until when (epoch ms, nil when open ended).
 	ReachoutBlocked() (bool, *int64)

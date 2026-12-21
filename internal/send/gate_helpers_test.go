@@ -51,6 +51,8 @@ type fakeConn struct {
 	labels   map[string]bool
 	labelErr error
 	labelled []string
+	// createdLabels are the names CreateLabels was asked for.
+	createdLabels []string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
 	// record, when set, stores each sent text like the real connection does.
@@ -176,6 +178,20 @@ func (f *fakeConn) LookupPhone(ctx context.Context, jid string) (domain.PhoneLoo
 		return l, nil
 	}
 	return domain.PhoneLookup{Registered: true, JID: jid}, nil
+}
+
+func (f *fakeConn) CreateLabels(_ context.Context, names []string) ([]domain.Label, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.labelErr != nil {
+		return nil, f.labelErr
+	}
+	f.createdLabels = append(f.createdLabels, names...)
+	var out []domain.Label
+	for i, name := range names {
+		out = append(out, domain.Label{ID: fmt.Sprint(100 + i), Name: name})
+	}
+	return out, nil
 }
 
 func (f *fakeConn) LabelChat(_ context.Context, chatJID string, add, remove []string) (domain.LabelChange, error) {

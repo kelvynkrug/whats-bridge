@@ -29,6 +29,7 @@ type AutoReply interface {
 	Reply(ctx context.Context, in domain.AutoReplyInput) (sendID string, etaMs int64, err error)
 	FollowUp(ctx context.Context, in domain.FollowUpInput) (sendID string, etaMs int64, err error)
 	SetStage(ctx context.Context, in domain.StageInput) (domain.StageChange, error)
+	CreateStageLabels(ctx context.Context, agent string) ([]string, error)
 	Status(ctx context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error)
 	Chats(ctx context.Context) (domain.AutoReplyChats, error)
 	Pause(ctx context.Context, agent string) error
@@ -177,6 +178,22 @@ func (s *Server) autoStage(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, err
 	}
 	return change, nil
+}
+
+// autoStageLabels creates the labels of the stages that do not have one yet. It takes no
+// name: the only labels it can create are the ones in WA_AUTOREPLY_STAGES.
+func (s *Server) autoStageLabels(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := readBody(r); err != nil {
+		return nil, err
+	}
+	if s.deps.AutoReply == nil {
+		return nil, errAutoReplyDisabled()
+	}
+	created, err := s.deps.AutoReply.CreateStageLabels(r.Context(), s.agent(r))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"created": created}, nil
 }
 
 func (s *Server) autoStatus(_ http.ResponseWriter, r *http.Request) (any, error) {

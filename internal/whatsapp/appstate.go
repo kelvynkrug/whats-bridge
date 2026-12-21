@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,12 @@ const (
 	// appStateSendTimeout bounds a change. It must stay under the 30 seconds an MCP client
 	// waits.
 	appStateSendTimeout = 20 * time.Second
+
+	// firstLabelID keeps the labels the daemon creates away from the ones WhatsApp Business
+	// comes with, which have low ids and are not in the collection until the owner uses them.
+	firstLabelID = 100
+	// labelColors is how many colors WhatsApp has for labels.
+	labelColors = 20
 )
 
 // appStateRetries is how long to wait before each new try to read the collections still
@@ -293,6 +300,77 @@ func (c *Conn) labelsChanged() {
 	}
 }
 
+// CreateLabels creates on the account the labels of names it does not have yet, and returns
+// them. The labels are read from WhatsApp first: an id used before, even by a label that was
+// deleted or by a list WhatsApp fills by itself, is never used again.
+func (c *Conn) CreateLabels(ctx context.Context, names []string) ([]domain.Label, error) {
+	cl, err := c.requireClient()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, appStateSendTimeout)
+	defer cancel()
+	release, err := c.lockAppStateSend(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	mutations, err := cl.AppStateSnapshot(ctx, appstate.WAPatchRegular)
+	if err != nil {
+		return nil, fmt.Errorf("read the labels from WhatsApp: %w", err)
+	}
+	var existing domain.Labels
+	next := firstLabelID
+	for _, m := range mutations {
+		if len(m.Index) < 2 || !strings.HasPrefix(m.Index[0], "label_") {
+			continue
+		}
+		if id, err := strconv.Atoi(m.Index[1]); err == nil {
+			next = max(next, id+1)
+		}
+		if label, _ := readAppState(m.Index, m.Action, c.now()); label != nil && !label.deleted {
+			existing.Labels = append(existing.Labels, label.Label)
+		}
+	}
+
+	patch := appstate.PatchInfo{Type: appstate.WAPatchRegular}
+	var known, created []domain.Label
+	for _, name := range names {
+		if l := existing.Find(name); l != nil {
+			known = append(known, *l)
+			continue
+		}
+		l := domain.Label{ID: strconv.Itoa(next), Name: name}
+		patch.Mutations = append(patch.Mutations, appstate.BuildLabelEdit(l.ID, l.Name, int32(next%labelColors), false).Mutations...) //nolint:gosec // G115: under labelColors
+		existing.Labels = append(existing.Labels, l)
+		created = append(created, l)
+		next++
+	}
+	if len(created) > 0 {
+		if err := cl.SendAppState(ctx, patch); err != nil {
+			return nil, fmt.Errorf("create the labels on WhatsApp: %w", err)
+		}
+	}
+	for _, l := range append(known, created...) {
+		if err := c.store.SaveLabel(l, false); err != nil {
+			return created, err
+		}
+	}
+	c.labelsChanged()
+	return created, nil
+}
+
+// lockAppStateSend waits for the turn to change the app state and returns how to give it
+// back.
+func (c *Conn) lockAppStateSend(ctx context.Context) (func(), error) {
+	select {
+	case c.appStateSend <- struct{}{}:
+		return func() { <-c.appStateSend }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for another change of a chat: %w", ctx.Err())
+	}
+}
+
 // LabelChat puts labels on a chat and takes others off, by label id, in one change. It
 // returns what was not like that yet.
 func (c *Conn) LabelChat(ctx context.Context, chatJID string, add, remove []string) (domain.LabelChange, error) {
@@ -406,12 +484,11 @@ func (c *Conn) changeChat(ctx context.Context, chatJID string, collection appsta
 	// counts in the timeout.
 	ctx, cancel := context.WithTimeout(ctx, appStateSendTimeout)
 	defer cancel()
-	select {
-	case c.appStateSend <- struct{}{}:
-		defer func() { <-c.appStateSend }()
-	case <-ctx.Done():
-		return "", nil, fmt.Errorf("wait for another change of a chat: %w", ctx.Err())
+	release, err := c.lockAppStateSend(ctx)
+	if err != nil {
+		return "", nil, err
 	}
+	defer release()
 	startedAt := c.nowMs()
 	current, err := c.store.ChatMarks(addresses...)
 	if err != nil {

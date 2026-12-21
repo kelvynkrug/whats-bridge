@@ -155,7 +155,7 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | no máximo um acompanhamento por conversa nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | só acompanha quem escreveu nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | acompanhamentos seguidos na mesma conversa enquanto a pessoa não responde |
-| `WA_AUTOREPLY_STAGES` | vazio | etiquetas, separadas por vírgula, que o programa pode pôr numa conversa por `POST /auto/stage` para marcar o estágio dela; crie-as antes no celular |
+| `WA_AUTOREPLY_STAGES` | vazio | etiquetas, separadas por vírgula, que o programa pode pôr numa conversa por `POST /auto/stage` para marcar o estágio dela; crie-as no celular ou com `whats-bridge auto create-labels` |
 
 **Retenção**
 

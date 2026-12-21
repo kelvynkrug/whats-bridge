@@ -416,6 +416,7 @@ const (
 	AuditAutoReplyResumed  AuditAction = "autoreply.resumed"
 	AuditAutoReplyTakeover AuditAction = "autoreply.takeover"
 	AuditAutoReplyStage    AuditAction = "autoreply.stage"
+	AuditAutoReplyLabels   AuditAction = "autoreply.labels_created"
 )
 
 // AuditEvent is an append-only audit record. Every send leaves one.
