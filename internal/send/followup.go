@@ -53,8 +53,9 @@ func (a *AutoReply) FollowUp(ctx context.Context, in domain.FollowUpInput) (stri
 
 // checkFollowUp is the rule of the follow-up: a person's chat other than the owner's, where
 // the person wrote in the last WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS, the account already
-// answered and the person did not write after that answer, with nothing of the mode on its
-// way, and outside quiet hours.
+// answered and the person did not write after that answer, with fewer than
+// WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED follow-ups delivered since the person last wrote,
+// nothing of the mode on its way, and outside quiet hours.
 func (a *AutoReply) checkFollowUp(ctx context.Context, jid string, now int64) (*apperr.Error, error) {
 	if a.isOwner(a.ownerAddresses(ctx), jid) {
 		return autoRefusal(http.StatusConflict, "AUTOREPLY_FOLLOWUP_OWNER_CHAT",
@@ -84,6 +85,17 @@ func (a *AutoReply) checkFollowUp(ctx context.Context, jid string, now int64) (*
 	if *inbound > *outbound {
 		return autoRefusal(http.StatusConflict, "AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND",
 			"the person wrote after the account's last message: answer it with POST /auto/reply"), nil
+	}
+	if limit := a.cfg.FollowUp.MaxUnanswered; limit > 0 {
+		n, _, err := a.g.store.CountFollowUpsSince(jid, *inbound+1)
+		if err != nil {
+			return nil, err
+		}
+		if n >= limit {
+			return autoRefusal(http.StatusConflict, "AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT",
+				fmt.Sprintf("this chat already got %d follow-ups since the person last wrote; wait for an answer", n)).
+				WithDetail(map[string]any{"sent": n, "max": limit}), nil
+		}
 	}
 	pending, err := a.g.store.PendingAutoReplySendsToChat(jid)
 	if err != nil {
@@ -156,6 +168,7 @@ func (a *AutoReply) followUpStatus(now int64, events []domain.AuditEvent, active
 		PerDay:          f.PerDay,
 		ChatIntervalMs:  f.ChatInterval.Milliseconds(),
 		InboundWindowMs: f.InboundWindow.Milliseconds(),
+		MaxUnanswered:   f.MaxUnanswered,
 	}
 	var err error
 	if out.SentLastHour, _, err = a.g.store.CountFollowUpsSince("", now-oneHourMs); err != nil {

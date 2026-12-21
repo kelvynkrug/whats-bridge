@@ -161,7 +161,7 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		}
 		if f := cfg.AutoReply.FollowUp; f.Enabled {
 			log.Info("autoreply may send follow-ups to people it already talked to (POST /auto/follow-up)",
-				"perDay", f.PerDay, "chatIntervalHours", int64(f.ChatInterval.Hours()), "inboundDays", int64(f.InboundWindow.Hours()/24))
+				"perDay", f.PerDay, "chatIntervalHours", int64(f.ChatInterval.Hours()), "inboundDays", int64(f.InboundWindow.Hours()/24), "maxUnanswered", f.MaxUnanswered)
 		}
 		if cfg.AutoReply.PerHour > autoReplyHighPerHour || cfg.AutoReply.PerDay > autoReplyHighPerDay {
 			log.Warn("autoreply limits are very high; an account that answers this much can be restricted by WhatsApp",

@@ -102,12 +102,19 @@ func (e *autoEnv) audits(action domain.AuditAction) []domain.AuditEvent {
 			out = append(out, a)
 		}
 	}
-	// Events of the same millisecond come in any order from the store: the id breaks the tie.
+	// Events of the same millisecond come in any order from the store: the id breaks the tie,
+	// as a number, with an event without id after the others.
+	id := func(a domain.AuditEvent) int64 {
+		if a.ID == nil {
+			return -1
+		}
+		return *a.ID
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].TS != out[j].TS {
 			return out[i].TS > out[j].TS
 		}
-		return out[i].ID != nil && out[j].ID != nil && *out[i].ID > *out[j].ID
+		return id(out[i]) > id(out[j])
 	})
 	return out
 }
@@ -746,5 +753,35 @@ func TestAutoReplyConcurrentRepliesKeepTheHourlyLimit(t *testing.T) {
 	release()
 	for _, id := range ok {
 		e.waitSend(id)
+	}
+}
+
+// The kind of a reply is the empty one: its autoreply.sent and autoreply.refused have no
+// detail.kind, which is what tells them apart from a follow-up's.
+func TestAutoReplyAuditsHaveNoKind(t *testing.T) {
+	e := newAutoEnv(t, nil)
+	sendID, err := e.reply(customer, "Oi, já te ajudo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.waitSend(sendID)
+	_, err = e.reply(customer, "  ")
+	e.wantRefused(err, "AUTOREPLY_TEXT_EMPTY")
+
+	sent, refused := e.audits(domain.AuditAutoReplySent), e.audits(domain.AuditAutoReplyRefused)
+	if len(sent) != 1 || len(refused) != 1 {
+		t.Fatalf("sent %+v refused %+v", sent, refused)
+	}
+	for _, ev := range []domain.AuditEvent{sent[0], refused[0]} {
+		if kind, ok := ev.Detail["kind"]; ok {
+			t.Fatalf("%s of a reply with kind %v", ev.Action, kind)
+		}
+	}
+	st, _, err := e.auto.Status(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Counters.RefusedLastHour != 1 || st.FollowUp.RefusedLastHour != 0 {
+		t.Fatalf("a refused reply counts once, in counters: %+v %+v", st.Counters, st.FollowUp)
 	}
 }

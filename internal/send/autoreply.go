@@ -774,8 +774,9 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 	if err != nil {
 		return out, nil, err
 	}
+	// The refusals of the follow-up have their own counter, in followUp.refusedLastHour.
 	for _, e := range events {
-		if e.Action == domain.AuditAutoReplyRefused {
+		if _, followUp := e.Detail["kind"]; e.Action == domain.AuditAutoReplyRefused && !followUp {
 			out.Counters.RefusedLastHour++
 		}
 	}

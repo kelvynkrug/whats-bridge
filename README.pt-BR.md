@@ -154,6 +154,7 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | mensagens de acompanhamento nas últimas 24 horas |
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | no máximo um acompanhamento por conversa nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | só acompanha quem escreveu nesse tempo |
+| `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | acompanhamentos seguidos na mesma conversa enquanto a pessoa não responde |
 
 **Retenção**
 

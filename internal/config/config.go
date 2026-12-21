@@ -120,6 +120,8 @@ type FollowUp struct {
 	ChatInterval time.Duration
 	// InboundWindow is how old the latest message from the person may be.
 	InboundWindow time.Duration
+	// MaxUnanswered caps the follow-ups delivered in a chat since the person last wrote.
+	MaxUnanswered int
 }
 
 var ownerJIDPattern = regexp.MustCompile(`^[0-9]{5,20}@(s\.whatsapp\.net|lid)$`)
@@ -324,6 +326,7 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 		{"WA_AUTOREPLY_MAX_CHARS", 1500, 1, &a.MaxChars},
 		{"WA_AUTOREPLY_OWNER_PER_HOUR", 20, 1, &a.OwnerPerHour},
 		{"WA_AUTOREPLY_FOLLOWUP_PER_DAY", 20, 1, &a.FollowUp.PerDay},
+		{"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED", 2, 1, &a.FollowUp.MaxUnanswered},
 	}
 	for _, i := range ints {
 		if *i.dst, err = intEnv(i.name, i.fallback, i.min); err != nil {

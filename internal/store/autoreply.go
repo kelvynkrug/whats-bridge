@@ -101,10 +101,11 @@ func (s *Store) CountFollowUpsSince(chatJID string, sinceMs int64) (int, *int64,
 }
 
 // LastOutboundMessageAt is the newest message from the account in chatJID, from the mode
-// or not, nil if none.
+// or not, nil if none. A reaction is not a message here: a thumbs up from the phone is no
+// answer of the account.
 func (s *Store) LastOutboundMessageAt(chatJID string) (*int64, error) {
 	var ts *int64
-	err := s.r.QueryRow(`SELECT MAX(ts) FROM messages WHERE chat_jid = ? AND from_me = 1`, chatJID).Scan(&ts)
+	err := s.r.QueryRow(`SELECT MAX(ts) FROM messages WHERE chat_jid = ? AND from_me = 1 AND type != 'reaction'`, chatJID).Scan(&ts)
 	return ts, err
 }
 
@@ -139,9 +140,10 @@ func (s *Store) OpenConsult(clientJID string, sinceMs, beforeMs int64) (string, 
 }
 
 // LastInboundMessageAt is the newest message from the other person in chatJID, nil if none.
+// A reaction is not a message here: it neither answers nor holds back a follow-up.
 func (s *Store) LastInboundMessageAt(chatJID string) (*int64, error) {
 	var ts *int64
-	err := s.r.QueryRow(`SELECT MAX(ts) FROM messages WHERE chat_jid = ? AND from_me = 0`, chatJID).Scan(&ts)
+	err := s.r.QueryRow(`SELECT MAX(ts) FROM messages WHERE chat_jid = ? AND from_me = 0 AND type != 'reaction'`, chatJID).Scan(&ts)
 	return ts, err
 }
 

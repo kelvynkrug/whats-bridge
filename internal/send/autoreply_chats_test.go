@@ -2,7 +2,10 @@ package send
 
 import (
 	"context"
+	"fmt"
 	"testing"
+
+	"github.com/kelvynkrug/whats-bridge/internal/config"
 
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 )
@@ -102,5 +105,80 @@ func TestAutoReplyChats(t *testing.T) {
 	}
 	if got.Consults.Open != 0 || got.Consults.LastDay != 1 {
 		t.Fatalf("consults %+v", got.Consults)
+	}
+}
+
+func lastTS(c domain.AutoReplyChatItem) int64 {
+	if c.Last == nil {
+		return 0
+	}
+	return c.Last.TS
+}
+
+func TestAutoReplyChatsLeaveOutTheOwnerByBothAddresses(t *testing.T) {
+	for _, configured := range []string{owner, ownerLID} {
+		t.Run(configured, func(t *testing.T) {
+			e := newOwnerEnv(t, func(c *config.AutoReply) { c.OwnerJID = configured })
+			e.conn.set(func(f *fakeConn) { f.lids = map[string]string{owner: ownerLID} })
+			for _, addr := range []string{owner, ownerLID} {
+				e.inbound("in-"+addr, addr, 2)
+				if err := e.store.InsertAutoReplyMessage("bot-"+addr, addr, "s-"+addr, nowMs()-60_000); err != nil {
+					t.Fatal(err)
+				}
+				e.message("bot-"+addr, addr, 1, nil)
+			}
+			got, err := e.auto.Chats(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range got.Chats {
+				if c.ChatJID == owner || c.ChatJID == ownerLID {
+					t.Fatalf("the owner's chat %s is listed", c.ChatJID)
+				}
+			}
+			if len(got.Chats) != 1 || got.Chats[0].ChatJID != customer || got.Counts.All != 1 || got.ConversationsLastDay != 0 {
+				t.Fatalf("chats %+v counts %+v conversations %d", got.Chats, got.Counts, got.ConversationsLastDay)
+			}
+		})
+	}
+}
+
+func TestAutoReplyChatsCountEveryChatAndShowTheNewest(t *testing.T) {
+	e := newAutoEnv(t, nil)
+	ctx := context.Background()
+	const many = 110
+	jid := func(i int) string { return fmt.Sprintf("55519%08d@s.whatsapp.net", i) }
+	// Chat i wrote i*0.3 seconds ago, after the customer of the env, who wrote a minute ago.
+	for i := range many {
+		e.inbound(fmt.Sprintf("many-in-%d", i), jid(i), float64(i)*0.005)
+	}
+	for i := range 3 {
+		if _, err := e.auto.PauseChat(ctx, jid(many-1-i), nil, "dashboard"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 50; i < 52; i++ {
+		e.message(fmt.Sprintf("phone-%d", i), jid(i), float64(i)*0.005-0.001, nil)
+	}
+
+	got, err := e.auto.Chats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Truncated || len(got.Chats) != autoChatsMax {
+		t.Fatalf("truncated %v with %d chats", got.Truncated, len(got.Chats))
+	}
+	c := got.Counts
+	want := domain.AutoReplyChatCounts{All: many + 1, On: many + 1 - 5, Takeover: 2, Paused: 3}
+	if c != want || c.On+c.Waiting+c.Takeover+c.Paused != c.All {
+		t.Fatalf("counts %+v, want %+v", c, want)
+	}
+	for i := range autoChatsMax {
+		if got.Chats[i].ChatJID != jid(i) {
+			t.Fatalf("chat %d is %s, want %s (newest first)", i, got.Chats[i].ChatJID, jid(i))
+		}
+	}
+	if s := got.Chats[50].State; s != domain.AutoChatTakeover {
+		t.Fatalf("state of a chat taken over %s", s)
 	}
 }

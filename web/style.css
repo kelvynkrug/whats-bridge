@@ -245,6 +245,8 @@ main {
 }
 
 [data-state="offline"] .stale { opacity: .5; filter: grayscale(.6); }
+/* O painel do atendimento automático se renova a cada leitura: se a leitura falha, ele fica cinza mesmo com o daemon no ar. */
+#panel-auto.stale { opacity: .5; filter: grayscale(.6); }
 .empty { display: none; padding: 22px 8px; text-align: center; color: var(--text-2); }
 .empty p { margin: 0 0 4px; }
 .is-empty .empty { display: block; }

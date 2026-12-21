@@ -16,6 +16,7 @@ var autoReplyVars = []string{
 	"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES", "WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS",
 	"WA_AUTOREPLY_FOLLOWUP_ENABLED", "WA_AUTOREPLY_FOLLOWUP_PER_DAY",
 	"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS", "WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS",
+	"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED",
 }
 
 func TestAutoReplyDefaultsOff(t *testing.T) {
@@ -29,7 +30,7 @@ func TestAutoReplyDefaultsOff(t *testing.T) {
 		TokenPath: filepath.Join(instance, "autoreply-token"), PerHour: 60, PerDay: 300,
 		ChatMinInterval: 20 * time.Second, InboundWindow: 10 * time.Minute, MaxChars: 1500, TakeoverPause: 12 * time.Hour,
 		OwnerPerHour: 20, ApprovalWindow: 30 * time.Minute, ApprovalConversation: 24 * time.Hour,
-		FollowUp: FollowUp{PerDay: 20, ChatInterval: 72 * time.Hour, InboundWindow: 30 * 24 * time.Hour},
+		FollowUp: FollowUp{PerDay: 20, ChatInterval: 72 * time.Hour, InboundWindow: 30 * 24 * time.Hour, MaxUnanswered: 2},
 	}
 	if a != want {
 		t.Fatalf("got %+v\nwant %+v", a, want)
@@ -94,6 +95,7 @@ func TestAutoReplyRejectsInvalidValues(t *testing.T) {
 		"WA_AUTOREPLY_FOLLOWUP_PER_DAY":             "0",
 		"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS": "0",
 		"WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS":        "x",
+		"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED":      "0",
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -168,11 +170,12 @@ func TestAutoReplyFollowUp(t *testing.T) {
 	t.Setenv("WA_AUTOREPLY_FOLLOWUP_PER_DAY", "5")
 	t.Setenv("WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS", "48")
 	t.Setenv("WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS", "7")
+	t.Setenv("WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED", "3")
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := FollowUp{Enabled: true, PerDay: 5, ChatInterval: 48 * time.Hour, InboundWindow: 7 * 24 * time.Hour}
+	want := FollowUp{Enabled: true, PerDay: 5, ChatInterval: 48 * time.Hour, InboundWindow: 7 * 24 * time.Hour, MaxUnanswered: 3}
 	if c.AutoReply.FollowUp != want || len(c.Warnings) != 0 {
 		t.Fatalf("got %+v warnings %q", c.AutoReply.FollowUp, c.Warnings)
 	}

@@ -213,6 +213,7 @@ earlier bridge ([ADR 0009](adr/0009-run-side-by-side-with-the-earlier-bridge.md)
 | `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | follow-ups in the last 24 hours |
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this window |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | a follow-up needs a message from the person in this window |
+| `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups delivered to a chat since the person last wrote, at most |
 | `WA_HISTORY_DAYS` | `7` | days of history requested at pairing (`0` disables) |
 | `WA_DEVICE_NAME` | `whats-bridge` | name under "Linked devices" on the phone (up to 40 characters); applies to the next pairing only |
 | `WA_MEDIA_CONCURRENCY` | `10` | media items processed at the same time (each whisper run loads the model) |
@@ -607,11 +608,14 @@ CREATE TABLE IF NOT EXISTS autoreply_approvals (
   used_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_autoreply_approvals_used ON autoreply_approvals(used_at);
 
--- migration 10: follow-ups of the autoreply mode, written with their send (ADR 0014)
+-- migration 10: follow-ups of the autoreply mode, written with their send (ADR 0014),
+-- and the indexes by time GET /auto/chats reads by
 CREATE TABLE IF NOT EXISTS autoreply_followups (
   send_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_autoreply_followups_chat ON autoreply_followups(chat_jid, created_at);
 CREATE INDEX IF NOT EXISTS idx_autoreply_followups_created ON autoreply_followups(created_at);
+CREATE INDEX IF NOT EXISTS idx_autoreply_messages_ts ON autoreply_messages(ts);
+CREATE INDEX IF NOT EXISTS idx_autoreply_consults_created ON autoreply_consults(created_at);
 
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, trace_id TEXT,

@@ -160,8 +160,8 @@ func (a *app) printFollowUp(f domain.FollowUpStatus) {
 	}
 	a.say("   follow-ups: %d in the last hour, %d in the last day (limit %d), refused in the last hour: %d",
 		f.SentLastHour, f.SentLastDay, f.PerDay, f.RefusedLastHour)
-	a.say("   follow-up rules: one per chat every %s, to people who wrote in the last %s",
-		humanSpan(f.ChatIntervalMs), humanSpan(f.InboundWindowMs))
+	a.say("   follow-up rules: one per chat every %s, to people who wrote in the last %s, at most %d in a row without an answer",
+		humanSpan(f.ChatIntervalMs), humanSpan(f.InboundWindowMs), f.MaxUnanswered)
 }
 
 // humanSpan writes a span of whole hours as hours, or as days when it is whole days.

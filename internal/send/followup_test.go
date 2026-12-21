@@ -18,7 +18,8 @@ const dayMinutes = 24 * 60
 func newFollowUpEnv(t *testing.T, adjust func(c *config.AutoReply)) *autoEnv {
 	t.Helper()
 	e := newAutoEnv(t, func(c *config.AutoReply) {
-		c.FollowUp = config.FollowUp{Enabled: true, PerDay: 20, ChatInterval: 72 * time.Hour, InboundWindow: 30 * 24 * time.Hour}
+		c.FollowUp = config.FollowUp{Enabled: true, PerDay: 20, ChatInterval: 72 * time.Hour, InboundWindow: 30 * 24 * time.Hour,
+			MaxUnanswered: 2}
 		if adjust != nil {
 			adjust(c)
 		}
@@ -107,14 +108,14 @@ func TestFollowUpSendsThroughTheGate(t *testing.T) {
 	}
 	f := st.FollowUp
 	if !f.Enabled || !f.Active || f.SentLastHour != 1 || f.SentLastDay != 1 || f.PerDay != 20 ||
-		f.ChatIntervalMs != 72*hourMs || f.InboundWindowMs != 30*24*hourMs {
+		f.ChatIntervalMs != 72*hourMs || f.InboundWindowMs != 30*24*hourMs || f.MaxUnanswered != 2 {
 		t.Fatalf("follow-up status %+v", f)
 	}
 
 	_, err = e.followUp(customer, "de novo")
 	e.wantFollowUpRefused(err, "RATE_LIMITED")
-	if st, _, _ = e.auto.Status(context.Background(), ""); st.FollowUp.RefusedLastHour != 1 || st.Counters.RefusedLastHour != 1 {
-		t.Fatalf("refused counters %+v %+v", st.FollowUp, st.Counters)
+	if st, _, _ = e.auto.Status(context.Background(), ""); st.FollowUp.RefusedLastHour != 1 || st.Counters.RefusedLastHour != 0 {
+		t.Fatalf("a refused follow-up counts once, in followUp: %+v %+v", st.FollowUp, st.Counters)
 	}
 }
 
@@ -193,7 +194,10 @@ func TestFollowUpTextRules(t *testing.T) {
 
 func TestFollowUpQuietHoursSayWhenToTryAgain(t *testing.T) {
 	e := newFollowUpEnv(t, nil)
-	qh, err := config.ParseQuietHours("00:00-23:59")
+	// The window goes from an hour before to an hour after now, so the test runs at any time
+	// of the day, also across midnight.
+	now := time.Now()
+	qh, err := config.ParseQuietHours(now.Add(-time.Hour).Format("15:04") + "-" + now.Add(time.Hour).Format("15:04"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +206,7 @@ func TestFollowUpQuietHoursSayWhenToTryAgain(t *testing.T) {
 	e.wantFollowUpRefused(err, "AUTOREPLY_FOLLOWUP_QUIET_HOURS")
 	detail := wantCode(t, err, "AUTOREPLY_FOLLOWUP_QUIET_HOURS").Detail.(map[string]any)
 	retry, ok := detail["retryAfterMs"].(int64)
-	if !ok || retry <= 0 || retry > 24*hourMs {
+	if !ok || retry <= 0 || retry > hourMs {
 		t.Fatalf("retryAfterMs %v", detail["retryAfterMs"])
 	}
 	if pending, _ := e.store.ListPendingDrafts(time.Now().UnixMilli()); len(pending) != 0 {
@@ -254,4 +258,56 @@ func TestFollowUpHeldWhenThePersonWritesWhileQueued(t *testing.T) {
 	if !e.auto.AllowAutoSend(customer, false) {
 		t.Fatal("a reply to the new message is held back")
 	}
+}
+
+func TestFollowUpStopsAfterTwoWithoutAnAnswer(t *testing.T) {
+	e := newFollowUpEnv(t, func(c *config.AutoReply) { c.ChatMinInterval, c.FollowUp.ChatInterval = 0, 0 })
+	for i, text := range []string{"Oi, conseguiu testar?", "Passando aqui de novo"} {
+		sendID, err := e.followUp(customer, text)
+		if err != nil {
+			t.Fatalf("follow-up %d: %v", i+1, err)
+		}
+		if st := e.waitSend(sendID); st != "done" {
+			t.Fatalf("follow-up %d stage %s", i+1, st)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	_, err := e.followUp(customer, "Mais uma vez")
+	e.wantFollowUpRefused(err, "AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT")
+	detail := wantCode(t, err, "AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT").Detail.(map[string]any)
+	if detail["sent"] != 2 || detail["max"] != 2 {
+		t.Fatalf("detail %+v", detail)
+	}
+	if got := e.conn.sentTexts(); len(got) != 2 {
+		t.Fatalf("sent %v", got)
+	}
+
+	// The person writes and the account answers: the count starts again.
+	e.inbound("in-2", customer, 0)
+	time.Sleep(5 * time.Millisecond)
+	e.autoMessage("auto-2", customer, 0)
+	time.Sleep(5 * time.Millisecond)
+	sendID, err := e.followUp(customer, "E aí, deu certo?")
+	if err != nil {
+		t.Fatalf("a message from the person resets the count: %v", err)
+	}
+	e.waitSend(sendID)
+}
+
+func TestFollowUpIgnoresReactions(t *testing.T) {
+	e := newFollowUpEnv(t, nil)
+	e.message("react-in", customer, 2*dayMinutes, func(m *domain.StoredMessage) {
+		m.Type, m.FromMe, m.SenderJID = domain.TypeReaction, false, domain.Ptr(customer)
+	})
+	sendID, err := e.followUp(customer, "Oi, conseguiu testar?")
+	if err != nil {
+		t.Fatalf("a reaction of the person holds back the follow-up: %v", err)
+	}
+	e.waitSend(sendID)
+
+	e = newFollowUpEnv(t, nil)
+	e.inbound("in-2", customer, 2*dayMinutes)
+	e.message("thumbs-up", customer, dayMinutes, func(m *domain.StoredMessage) { m.Type = domain.TypeReaction })
+	_, err = e.followUp(customer, "Oi, conseguiu testar?")
+	e.wantFollowUpRefused(err, "AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND")
 }

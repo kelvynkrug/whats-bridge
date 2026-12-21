@@ -573,8 +573,10 @@ type FollowUpStatus struct {
 	PerDay          int   `json:"perDay"`
 	ChatIntervalMs  int64 `json:"chatIntervalMs"`
 	InboundWindowMs int64 `json:"inboundWindowMs"`
-	SentLastHour    int   `json:"sentLastHour"`
-	SentLastDay     int   `json:"sentLastDay"`
+	// MaxUnanswered is how many follow-ups a chat gets in a row without the person writing.
+	MaxUnanswered int `json:"maxUnanswered"`
+	SentLastHour  int `json:"sentLastHour"`
+	SentLastDay   int `json:"sentLastDay"`
 	// RefusedLastHour counts the follow-ups refused by a policy in the last hour.
 	RefusedLastHour int `json:"refusedLastHour"`
 }

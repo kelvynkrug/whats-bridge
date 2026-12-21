@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/store"
 )
 
 const (
@@ -50,20 +51,22 @@ func (a *AutoReply) Chats(ctx context.Context) (domain.AutoReplyChats, error) {
 	if err != nil {
 		return out, err
 	}
-	for _, jid := range candidates {
-		if !isDirectChat(jid) || slices.Contains(owner, jid) {
+	// The counts cover every chat; only the newest autoChatsMax become full items, so the
+	// panel's poll does not read names and messages of chats it will not show.
+	shown := make([]store.AutoReplyChatCandidate, 0, len(candidates))
+	views := map[string]domain.AutoReplyChatView{}
+	for _, c := range candidates {
+		if !isDirectChat(c.ChatJID) || slices.Contains(owner, c.ChatJID) {
 			continue
 		}
-		item, err := a.chatItem(jid, now, open)
+		view, err := a.chatView(c.ChatJID, now)
 		if err != nil {
 			return out, err
 		}
-		out.Chats = append(out.Chats, item)
-	}
-	sort.SliceStable(out.Chats, func(i, j int) bool { return lastTS(out.Chats[i]) > lastTS(out.Chats[j]) })
-	for _, c := range out.Chats {
+		views[c.ChatJID] = view
+		shown = append(shown, c)
 		out.Counts.All++
-		switch c.State {
+		switch chatState(view, open, c.ChatJID) {
 		case domain.AutoChatOn:
 			out.Counts.On++
 		case domain.AutoChatWaiting:
@@ -74,23 +77,50 @@ func (a *AutoReply) Chats(ctx context.Context) (domain.AutoReplyChats, error) {
 			out.Counts.Paused++
 		}
 	}
-	if len(out.Chats) > autoChatsMax {
-		out.Chats, out.Truncated = out.Chats[:autoChatsMax], true
+	sort.Slice(shown, func(i, j int) bool {
+		if x, y := lastOf(shown[i]), lastOf(shown[j]); x != y {
+			return x > y
+		}
+		return shown[i].ChatJID < shown[j].ChatJID
+	})
+	if len(shown) > autoChatsMax {
+		shown, out.Truncated = shown[:autoChatsMax], true
+	}
+	for _, c := range shown {
+		item, err := a.chatItem(c.ChatJID, views[c.ChatJID], open)
+		if err != nil {
+			return out, err
+		}
+		out.Chats = append(out.Chats, item)
 	}
 	return out, nil
 }
 
-func lastTS(c domain.AutoReplyChatItem) int64 {
-	if c.Last == nil {
+func lastOf(c store.AutoReplyChatCandidate) int64 {
+	if c.LastTS == nil {
 		return 0
 	}
-	return c.Last.TS
+	return *c.LastTS
 }
 
-// chatItem builds one chat of GET /auto/chats. A manual pause wins over a takeover, which
-// wins over an open consultation.
-func (a *AutoReply) chatItem(jid string, now int64, open map[string]int64) (domain.AutoReplyChatItem, error) {
-	item := domain.AutoReplyChatItem{ChatJID: jid, State: domain.AutoChatOn, Messages: []domain.AutoReplyChatMessage{}}
+// chatState is the state of a chat in GET /auto/chats. A manual pause wins over a takeover,
+// which wins over an open consultation.
+func chatState(view domain.AutoReplyChatView, open map[string]int64, jid string) string {
+	switch {
+	case view.Paused && view.Reason != nil && *view.Reason == PauseTakeover:
+		return domain.AutoChatTakeover
+	case view.Paused:
+		return domain.AutoChatPaused
+	}
+	if _, ok := open[jid]; ok {
+		return domain.AutoChatWaiting
+	}
+	return domain.AutoChatOn
+}
+
+// chatItem builds one chat of GET /auto/chats from its pause, already read.
+func (a *AutoReply) chatItem(jid string, view domain.AutoReplyChatView, open map[string]int64) (domain.AutoReplyChatItem, error) {
+	item := domain.AutoReplyChatItem{ChatJID: jid, State: chatState(view, open, jid), Messages: []domain.AutoReplyChatMessage{}}
 	var err error
 	if item.Name, err = a.g.store.GetChatName(jid); err != nil {
 		return item, err
@@ -100,20 +130,11 @@ func (a *AutoReply) chatItem(jid string, now int64, open map[string]int64) (doma
 	} else if phoneJID != jid {
 		item.PhoneJID = &phoneJID
 	}
-	view, err := a.chatView(jid, now)
-	if err != nil {
-		return item, err
-	}
 	if asked, ok := open[jid]; ok {
 		item.Consult = &domain.AutoReplyConsultView{AskedAt: asked}
-		item.State = domain.AutoChatWaiting
 	}
 	if view.Paused {
 		item.PausedUntil = view.PausedUntil
-		item.State = domain.AutoChatPaused
-		if view.Reason != nil && *view.Reason == PauseTakeover {
-			item.State = domain.AutoChatTakeover
-		}
 	}
 	msgs, err := a.g.store.LatestChatMessages(jid, autoChatMessages)
 	if err != nil {

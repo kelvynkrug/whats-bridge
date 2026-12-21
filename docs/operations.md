@@ -232,6 +232,7 @@ with the mode on.
 | `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | follow-ups in the last 24 hours, also counted in the limits above |
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this time |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | a follow-up only goes to someone who wrote in this time |
+| `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups in a row to the same chat without the person writing back |
 
 These limits are separate from the gate's: replies do not count in `WA_SENDS_PER_HOUR` and
 `WA_SENDS_PER_DAY`, and the gate's sends do not count in these. Everything else of the gate
@@ -282,7 +283,9 @@ answer for days, a date the person asked to be called back on. The program decid
 the daemon only lets it through to a person who wrote to the account in the last
 `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS`, was answered (by the mode or by you) and did not write
 after that answer, never to your own chat, at most once per chat in
-`WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` and `WA_AUTOREPLY_FOLLOWUP_PER_DAY` in all.
+`WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` and `WA_AUTOREPLY_FOLLOWUP_PER_DAY` in all, and
+at most `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` (2) in a row while the person does not write
+back (`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`; a reaction does not count as writing back).
 Pauses, takeover, the blocklist and the mode's limits apply as to a reply. In quiet hours it
 is refused with `AUTOREPLY_FOLLOWUP_QUIET_HOURS` and how long until they end, so the program
 can try again later. `whats-bridge auto status` shows the follow-ups of the last hour and

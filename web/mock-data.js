@@ -315,7 +315,7 @@
       changedAt: autoMode.changedAt, active: qs.get('auto') !== 'disabled' && !autoMode.paused,
       limits: { perHour: 60, perDay: 300, chatMinIntervalMs: 20000, inboundWindowMs: 600000, maxChars: 1500, takeoverPauseMs: AUTO_PAUSE_MS, ownerPerHour: 20, approvalWindowMs: 1800000, approvalConversationMs: 86400000 },
       counters: { sentLastHour: 4, sentLastDay: 31, refusedLastHour: 0, attemptsInWindow: 2, failedInWindow: 0, ownerSentLastHour: 1, approvalsUsedLastHour: 0 },
-      pausedChats: [], owner: '+55 51 ****-0000', followUp: { enabled: false, active: false, perDay: 20, chatIntervalMs: 259200000, inboundWindowMs: 2592000000, sentLastHour: 0, sentLastDay: 0, refusedLastHour: 0 },
+      pausedChats: [], owner: '+55 51 ****-0000', followUp: { enabled: false, active: false, perDay: 20, chatIntervalMs: 259200000, inboundWindowMs: 2592000000, maxUnanswered: 2, sentLastHour: 0, sentLastDay: 0, refusedLastHour: 0 },
       chat: null
     };
   }

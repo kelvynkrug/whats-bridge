@@ -153,6 +153,7 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | follow-ups per rolling 24 hours |
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this time |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | only follows up someone who wrote in this time |
+| `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups in a row to a chat while the person does not write back |
 
 **Retention**
 

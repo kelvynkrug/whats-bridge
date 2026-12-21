@@ -927,22 +927,28 @@ with `detail.kind: "followup"`:
 | `AUTOREPLY_FOLLOWUP_INBOUND_STALE` | 409 | the person's latest message is older than `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS`. `detail.ageMs` and `detail.windowMs` |
 | `AUTOREPLY_FOLLOWUP_NOT_ANSWERED` | 409 | the account never sent a message in this chat (neither the mode nor a human) |
 | `AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND` | 409 | the person wrote after the account's latest message: that is a reply, for `/auto/reply` |
+| `AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT` | 409 | the chat already got `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` follow-ups (2 by default) since the person last wrote: wait for an answer. `detail.sent` and `detail.max` |
 | `AUTOREPLY_FOLLOWUP_IN_FLIGHT` | 409 | a send of the mode to this chat is still queued or sending |
 | `AUTOREPLY_FOLLOWUP_QUIET_HOURS` | 409 | inside `WA_QUIET_HOURS`. `detail.retryAfterMs` is how long until they end and `detail.endsAt` when (Unix ms): try again then |
 | `RATE_LIMITED` | 429 | the mode's limits (`auto_hour`, `auto_day`, `auto_chat`), then `followup_chat` (one follow-up per chat in `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS`) and `followup_day` (`WA_AUTOREPLY_FOLLOWUP_PER_DAY`), all with `detail.retryAfterMs` |
 | `AUTOREPLY_NEW_CONTACT` | 409 | the gate sees the chat as a first contact (`NEVER_CONTACTED`); the draft is discarded |
 
 Any message from the account counts as an answer: one the mode sent or one a human sent
-from the phone or the dashboard (once the takeover pause is over). The gate's own errors
-can come back as for `/auto/reply`.
+from the phone or the dashboard (once the takeover pause is over). A reaction is not a
+message here, on either side: a thumbs up from the phone is no answer of the account, and a
+reaction from the person neither counts as writing after the answer nor resets
+`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`. The gate's own errors can come back as for
+`/auto/reply`.
 
 A follow-up is a send of the mode: it uses up `WA_AUTOREPLY_PER_HOUR`,
 `WA_AUTOREPLY_PER_DAY` and both per chat intervals, counts in the automatic pause after
 failures and is held back in the queue like a reply. It is also held back when the person
 writes before its first message goes out (`send.cancelled` with `reason:
 "autoreply_held"`). A follow-up that delivered nothing (held back or failed before its first
-message) does not count in `followup_chat` nor `followup_day`. Once the person answers it,
-the next message is a normal reply through `/auto/reply`.
+message) does not count in `followup_chat`, `followup_day` nor
+`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`. Once the person answers it, the next message is a
+normal reply through `/auto/reply`, and the count of follow-ups without an answer starts
+again.
 
 ### GET /auto
 
@@ -985,6 +991,7 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
     "perDay": 20,
     "chatIntervalMs": 259200000,
     "inboundWindowMs": 2592000000,
+    "maxUnanswered": 2,
     "sentLastHour": 0,
     "sentLastDay": 3,
     "refusedLastHour": 1
@@ -1002,8 +1009,10 @@ replies of the last 10 minutes and how many failed to send, what the automatic p
 at. `followUp` is the [follow-up](#post-autofollow-up): `enabled` is
 `WA_AUTOREPLY_FOLLOWUP_ENABLED`, `active` adds the mode being active, its limits, and the
 follow-ups of the last hour and day (only those that delivered something) and the follow-ups
-refused in the last hour. `counters.sentLastHour`, `counters.sentLastDay` and
-`counters.refusedLastHour` include the follow-ups. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
+refused in the last hour; `maxUnanswered` is `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED`.
+`counters.sentLastHour` and `counters.sentLastDay` include the follow-ups;
+`counters.refusedLastHour` counts only the refused replies, so a refused follow-up counts
+once, in `followUp.refusedLastHour`. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
 (`{ chatJid, paused, reason, pausedUntil }`, `reason` being `manual`, `takeover` or `null`),
 or `null` without `?chat=`.
 
@@ -1054,8 +1063,10 @@ Only person chats; the owner's chat is left out. Newest first, at most 100.
 `conversationsLastDay` counts the chats the mode delivered a message to in the last 24
 hours. `consults.lastDay` counts the consultations of the owner (`consultForChat`) delivered
 in the last 24 hours, and `consults.open` those not answered yet by a reply the owner
-approved, within `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`. `counts` covers every listed
-chat, even past the first 100 (`truncated: true`).
+approved, within `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`. `counts` covers every chat the
+mode is looking after, even past the first 100 (`truncated: true`); the order is by the
+latest message of the chat that is not a reaction, and only the first 100 carry their name
+and messages.
 
 Each chat has:
 

@@ -1423,7 +1423,9 @@
       if (err && err.code === 'AUTOREPLY_DISABLED') {
         auto.status = null;
         renderAuto();
+        return;
       }
+      $('panel-auto').classList.add('stale');
     });
   }
 

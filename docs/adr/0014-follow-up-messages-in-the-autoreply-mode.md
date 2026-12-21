@@ -37,13 +37,21 @@ autoreply token and nothing else in the body.
   should try again when they end, while a reply in quiet hours is simply dropped.
 - Its limits are its own and are added to the mode's: at most one follow-up per chat in
   `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` (72) and `WA_AUTOREPLY_FOLLOWUP_PER_DAY` (20) in
-  all (`RATE_LIMITED` with `followup_chat` and `followup_day`). A follow-up is also a send of
+  all (`RATE_LIMITED` with `followup_chat` and `followup_day`). On top of those, a chat gets
+  at most `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` (2) follow-ups delivered after the person's
+  latest message (`409 AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`, decided by the owner on
+  2026-12-21): the interval alone would let a chat get one every 3 days for the whole
+  month, and until then only the executor and its own database held that back. The count
+  starts again when the person writes. A follow-up is also a send of
   the mode, so it uses up `WA_AUTOREPLY_PER_HOUR`, `WA_AUTOREPLY_PER_DAY` and the per chat
   intervals, and counts in the automatic pause after failures.
 - Each follow-up is recorded in `autoreply_followups` (schema migration 10) in the
   transaction that consumes the draft and inserts the send, like the owner approvals. A
   follow-up that delivered nothing (held back or failed before its first message) does not
-  count in its limits.
+  count in its limits, the one of follow-ups without an answer included.
+- A reaction is not a message for these rules, on either side: a reaction from the person
+  does not count as writing after the answer (and does not reset the count above), and a
+  reaction from the account is no answer.
 - A follow-up waiting in the queue is held back, like any send of the mode, when the mode or
   the chat is paused or a human takes over, and also when the person writes before its first
   message goes out.
@@ -58,8 +66,8 @@ the text of a reply is.
 ## Consequences
 
 - A sales bot can bring back a lead that went quiet without a human, but only someone who
-  wrote to the account and was answered, within a month, at most once every 3 days, and
-  never while the person's own message waits for an answer.
+  wrote to the account and was answered, within a month, at most once every 3 days and twice
+  in a row without an answer, and never while the person's own message waits for an answer.
 - With the switch on, whoever holds the autoreply token can send one message every 72 hours
   to anyone who talked to the account in the last 30 days, within the limits. That is a
   wider reach than the 10 minute window, which is why the switch is separate and off by
