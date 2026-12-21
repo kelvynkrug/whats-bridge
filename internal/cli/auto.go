@@ -148,6 +148,7 @@ func (a *app) printAuto(st autoStatusResponse) {
 		a.say("   owner: none (WA_AUTOREPLY_OWNER_JID)")
 	}
 	a.printFollowUp(st.FollowUp)
+	a.printStages(st.Stages, st.StagesSynced)
 	if st.Chat != nil {
 		a.printAutoChat(*st.Chat)
 	}
@@ -162,6 +163,26 @@ func (a *app) printFollowUp(f domain.FollowUpStatus) {
 		f.SentLastHour, f.SentLastDay, f.PerDay, f.RefusedLastHour)
 	a.say("   follow-up rules: one per chat every %s, to people who wrote in the last %s, at most %d in a row without an answer",
 		humanSpan(f.ChatIntervalMs), humanSpan(f.InboundWindowMs), f.MaxUnanswered)
+}
+
+func (a *app) printStages(stages []domain.AutoReplyStage, synced bool) {
+	if len(stages) == 0 {
+		a.say("   stages: none (WA_AUTOREPLY_STAGES)")
+		return
+	}
+	var names, missing []string
+	for _, s := range stages {
+		names = append(names, s.Name)
+		if !s.HasLabel {
+			missing = append(missing, s.Name)
+		}
+	}
+	a.say("   stages: %s", strings.Join(names, ", "))
+	if !synced {
+		a.warn("the labels of the account were not read from WhatsApp yet")
+	} else if len(missing) > 0 {
+		a.warn("no label on the account for: %s; create them on the phone", strings.Join(missing, ", "))
+	}
 }
 
 // humanSpan writes a span of whole hours as hours, or as days when it is whole days.

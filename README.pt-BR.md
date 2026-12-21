@@ -155,6 +155,7 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | no máximo um acompanhamento por conversa nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | só acompanha quem escreveu nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | acompanhamentos seguidos na mesma conversa enquanto a pessoa não responde |
+| `WA_AUTOREPLY_STAGES` | vazio | etiquetas, separadas por vírgula, que o programa pode pôr numa conversa por `POST /auto/stage` para marcar o estágio dela; crie-as antes no celular |
 
 **Retenção**
 
@@ -195,6 +196,7 @@ Os detalhes de cada grupo estão em [`docs/installation.md`](docs/installation.m
 | `wa_list_chats` | Lista as conversas, mais recentes primeiro, opcionalmente só as não lidas. |
 | `wa_resolve_contact` | Acha um contato ou grupo por nome, apelido ou número, ordenado por confiança. |
 | `wa_set_alias` | Grava um apelido fixo para um contato ou grupo. |
+| `wa_contact_profile` | Mostra o perfil comercial e a foto de um contato ou grupo. |
 | `wa_group_participants` | Lista os membros de um grupo, usado para marcar alguém. |
 | `wa_read_messages` | Lê as mensagens de uma conversa em JSON estruturado. |
 | `wa_search` | Busca em todas as conversas, incluindo transcrições de áudio e vídeo já processados. |
@@ -205,6 +207,10 @@ Os detalhes de cada grupo estão em [`docs/installation.md`](docs/installation.m
 | `wa_delete_message` | Apaga para todos uma mensagem sua (até 2 dias), em dois passos. |
 | `wa_cancel` | Interrompe um envio em andamento ou descarta um rascunho pendente. |
 | `wa_mark_read` | Marca uma conversa como lida. |
+| `wa_fetch_history` | Pede ao celular mensagens mais antigas de uma conversa. |
+| `wa_organize_chat` | Arquiva, fixa ou silencia uma conversa, ou desfaz isso. |
+| `wa_list_labels` | Lista as etiquetas da conta. |
+| `wa_label_chat` | Põe etiquetas numa conversa e tira outras. |
 | `wa_react` | Reage a uma mensagem com um emoji. |
 | `wa_set_profile` | Altera o nome, o recado ou a foto do seu perfil, em dois passos. |
 | `wa_usage` | Devolve métricas de uso: chamadas, envios e erros. |

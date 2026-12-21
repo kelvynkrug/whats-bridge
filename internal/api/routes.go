@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/logx"
 	"github.com/kelvynkrug/whats-bridge/internal/media"
 	"github.com/kelvynkrug/whats-bridge/internal/store"
+	"github.com/kelvynkrug/whats-bridge/internal/whatsapp"
 )
 
 // handlerFunc is a route handler: it returns the JSON body or an error.
@@ -44,6 +46,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/chats", s.listChats)
 	handle("GET", "/contacts/resolve", s.resolveContact)
 	handle("POST", "/contacts/alias", s.setAlias)
+	handle("GET", "/contacts/:jid/profile", s.contactProfile)
 	handle("GET", "/groups/:jid/participants", s.groupParticipants)
 	handle("GET", "/messages", s.listMessages)
 	handle("GET", "/search", s.search)
@@ -65,12 +68,17 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/instances", s.instances)
 	handle("POST", "/send/cancel", s.cancelSend)
 	handle("POST", "/chats/:jid/read", s.markRead)
+	handle("POST", "/chats/:jid/history", s.fetchHistory)
+	handle("GET", "/labels", s.labels)
+	handle("POST", "/chats/:jid/labels", s.labelChat)
+	handle("POST", "/chats/:jid/organize", s.organizeChat)
 	handle("POST", "/messages/:id/react", s.react)
 	handle("GET", "/metrics/summary", s.metricsSummary)
 	handle("GET", "/metrics/calls", s.metricsCalls)
 	handle("GET", "/metrics/audit", s.metricsAudit)
 	handle("POST", autoReplyPath, s.autoReply)
 	handle("POST", followUpPath, s.autoFollowUp)
+	handle("POST", stagePath, s.autoStage)
 	handle("GET", "/auto", s.autoStatus)
 	handle("POST", "/auto/pause", s.autoSwitch(true))
 	handle("POST", "/auto/resume", s.autoSwitch(false))
@@ -252,18 +260,27 @@ func (s *Server) setAlias(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := s.deps.Store.SetAlias(alias, jid); err != nil {
 		return nil, err
 	}
+	s.recordChange(r, domain.AuditAliasSet, jid, map[string]any{"alias": alias})
+	return map[string]bool{"ok": true}, nil
+}
+
+// recordChange leaves an audit event of a change that does not go through the gate.
+func (s *Server) recordChange(r *http.Request, action domain.AuditAction, jid string, detail map[string]any) {
 	if err := s.deps.Audit.Record(domain.AuditEvent{
 		TS:      s.deps.Now().UnixMilli(),
 		TraceID: logx.TraceID(r.Context()),
 		Agent:   s.agent(r),
-		Action:  domain.AuditAliasSet,
+		Action:  action,
 		ChatJID: &jid,
 		Outcome: domain.CallOK,
-		Detail:  map[string]any{"alias": alias},
+		Detail:  detail,
 	}); err != nil {
 		s.deps.Log.ErrorContext(r.Context(), "failed to record audit event", "err", err)
 	}
-	return map[string]bool{"ok": true}, nil
+}
+
+func (s *Server) contactProfile(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return s.deps.WhatsApp.ContactProfile(r.Context(), r.PathValue("jid"))
 }
 
 // groupParticipants syncs the members first (refresh=true forces a WhatsApp query),
@@ -637,6 +654,29 @@ func (s *Server) markRead(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// fetchHistory asks the phone for messages older than the oldest one stored in a chat.
+func (s *Server) fetchHistory(_ http.ResponseWriter, r *http.Request) (any, error) {
+	b, err := readBody(r)
+	if err != nil {
+		return nil, err
+	}
+	count := whatsapp.MaxHistoryFetch
+	if b.Present {
+		obj, err := asRecord(b, "body")
+		if err != nil {
+			return nil, err
+		}
+		if raw, ok := obj["count"]; ok && raw != nil {
+			n, ok := raw.(float64)
+			if !ok || n != math.Trunc(n) || n < 1 || n > whatsapp.MaxHistoryFetch {
+				return nil, validation(`"count" must be a whole number from 1 to 50`)
+			}
+			count = int(n)
+		}
+	}
+	return s.deps.WhatsApp.FetchHistory(r.Context(), r.PathValue("jid"), count)
 }
 
 // react resolves the chat of the message from the store and reacts with an emoji.

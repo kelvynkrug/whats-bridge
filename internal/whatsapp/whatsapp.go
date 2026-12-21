@@ -19,6 +19,8 @@ import (
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
@@ -63,6 +65,19 @@ type Store interface {
 	ReplaceGroupParticipants(groupJID string, participants []domain.GroupParticipant, now int64) error
 	ListGroupParticipants(groupJID string) ([]domain.GroupParticipant, error)
 	GroupParticipantsSyncedAt(groupJID string) (*int64, error)
+	SaveReceipt(messageIDs []string, read bool, at int64) error
+	SetChatTimer(chatJID string, seconds uint32, setAt int64) error
+	ChatTimer(chatJID, other string) (seconds uint32, setAt int64, err error)
+	OldestMessage(chatJID string) (*domain.StoredMessage, error)
+	HasChat(jids ...string) (bool, error)
+	KnowsContact(jids ...string) (bool, error)
+	SaveLabel(l domain.Label, deleted bool) error
+	SaveChatMarks(marks ...domain.ChatMark) error
+	SaveSentMarks(sentAt int64, marks ...domain.ChatMark) error
+	ChatMarks(jids ...string) ([]domain.ChatMark, error)
+	ReplaceAppState(snap store.AppStateSnapshot) error
+	AppStateSynced(name string) (bool, error)
+	ForgetAppState(name string) error
 }
 
 // Deps are the dependencies of a Conn.
@@ -111,7 +126,13 @@ type Conn struct {
 
 	// namesMu serializes the contact name sync with live address book changes, so a
 	// snapshot taken before a change is never written after it.
-	namesMu          sync.Mutex
+	namesMu sync.Mutex
+	// appStateSyncMu serializes the full reads of labels and chat settings, and appStateSend,
+	// which holds one item, the changes to them.
+	appStateSyncMu   sync.Mutex
+	appStateSend     chan struct{}
+	appStateRetries  []time.Duration
+	photoReads       singleflight.Group
 	mu               sync.Mutex
 	client           waClient
 	factory          clientFactory
@@ -122,10 +143,20 @@ type Conn struct {
 	reconnectAttempt int
 	reconnectTimer   *time.Timer
 	listeners        []func(domain.StoredMessage)
+	onLabels         func()
+	// appStateRetrying is the client whose missing collections are being read, or nil.
+	appStateRetrying waClient
 	quota            *domain.NewChatQuota
 	quotaKnown       bool
 	reachoutActive   bool
 	reachoutEnds     time.Time
+	// mediaRetries are the media waiting for the phone to upload them again, by message id.
+	mediaRetries map[types.MessageID]chan *events.MediaRetry
+	// historyWait is the history request waiting for the phone's answer, or nil.
+	historyWait *historyWait
+
+	mediaRetryTimeout time.Duration
+	historyTimeout    time.Duration
 }
 
 // New builds a connection. Nothing touches the session or the network until Connect.
@@ -161,6 +192,13 @@ func New(deps Deps) *Conn {
 		now:         time.Now,
 		bg:          bg,
 		cancel:      cancel,
+
+		mediaRetries:      map[types.MessageID]chan *events.MediaRetry{},
+		mediaRetryTimeout: mediaRetryTimeout,
+		historyTimeout:    historyTimeout,
+
+		appStateSend:    make(chan struct{}, 1),
+		appStateRetries: appStateRetries,
 	}
 	c.state = domain.SessionState{State: domain.SessionConnecting, Since: c.nowMs()}
 	return c

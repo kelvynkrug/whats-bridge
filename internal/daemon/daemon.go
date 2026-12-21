@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -163,6 +164,10 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 			log.Info("autoreply may send follow-ups to people it already talked to (POST /auto/follow-up)",
 				"perDay", f.PerDay, "chatIntervalHours", int64(f.ChatInterval.Hours()), "inboundDays", int64(f.InboundWindow.Hours()/24), "maxUnanswered", f.MaxUnanswered)
 		}
+		if len(cfg.AutoReply.Stages) > 0 {
+			log.Info("autoreply may label chats with their stage (POST /auto/stage)", "stages", strings.Join(cfg.AutoReply.Stages, ", "))
+			auto.CheckStages()
+		}
 		if cfg.AutoReply.PerHour > autoReplyHighPerHour || cfg.AutoReply.PerDay > autoReplyHighPerDay {
 			log.Warn("autoreply limits are very high; an account that answers this much can be restricted by WhatsApp",
 				"perHour", cfg.AutoReply.PerHour, "perDay", cfg.AutoReply.PerDay)
@@ -209,6 +214,7 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		hub.PublishMessage(m, name)
 	})
 	wa.OnMessage(auto.ObserveMessage)
+	wa.OnLabels(auto.CheckStages)
 
 	host, err := bindHost(os.Getenv("WA_BRIDGE_BIND"), containerMarkers)
 	if err != nil {

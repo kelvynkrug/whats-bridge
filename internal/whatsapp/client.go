@@ -45,6 +45,12 @@ type waClient interface {
 	Logout(ctx context.Context) error
 	GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error)
 	GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error)
+	// GetBusinessProfile fails for an account that is not a business.
+	GetBusinessProfile(ctx context.Context, jid types.JID) (*types.BusinessProfile, error)
+	// GetProfilePictureInfo returns nil when the photo is still params.ExistingID.
+	GetProfilePictureInfo(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
+	// DownloadPhoto downloads the URL of a profile photo.
+	DownloadPhoto(ctx context.Context, url string) ([]byte, error)
 	// SetAbout changes the account's about text.
 	SetAbout(ctx context.Context, text string) error
 	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)
@@ -60,6 +66,17 @@ type waClient interface {
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, error)
+	// SendMediaRetryReceipt asks the phone to upload the media of a message again.
+	SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error
+	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
+	GenerateMessageID() types.MessageID
+	// RequestHistory asks the phone, in a message with the given id, for up to count
+	// messages older than oldest, which come back in an ON_DEMAND HistorySync event.
+	RequestHistory(ctx context.Context, id types.MessageID, oldest *types.MessageInfo, count int) error
+	// SendAppState changes settings the owner's devices share, such as labels.
+	SendAppState(ctx context.Context, patch appstate.PatchInfo) error
+	// AppStateSnapshot reads the actions in effect of a whole app state collection.
+	AppStateSnapshot(ctx context.Context, name appstate.WAPatchName) ([]appstate.Mutation, error)
 
 	// HasSession reports whether the device store holds a paired account.
 	HasSession() bool
@@ -112,6 +129,16 @@ func (r *realClient) SetPushName(ctx context.Context, name string) error {
 	}
 	r.Store.PushName = name
 	return r.Store.Save(ctx)
+}
+
+func (r *realClient) RequestHistory(ctx context.Context, id types.MessageID, oldest *types.MessageInfo, count int) error {
+	own := r.OwnJID()
+	if own.IsEmpty() {
+		return whatsmeow.ErrNotLoggedIn
+	}
+	_, err := r.SendMessage(ctx, own.ToNonAD(), r.BuildHistorySyncRequest(oldest, count),
+		whatsmeow.SendRequestExtra{ID: id, Peer: true})
+	return err
 }
 
 func (r *realClient) OwnJID() types.JID {

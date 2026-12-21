@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -35,6 +36,23 @@ type fakeStore struct {
 	syncedAt     map[string]int64
 	media        map[string]domain.MediaFiles
 	failInsert   error
+	receipts     []savedReceipt
+	timers       map[string]chatTimer
+	labels       map[string]string
+	marks        map[string]domain.ChatMark
+	markedAt     map[string]int64
+	synced       map[string]bool
+}
+
+type savedReceipt struct {
+	ids  []string
+	read bool
+	at   int64
+}
+
+type chatTimer struct {
+	seconds uint32
+	setAt   int64
 }
 
 func newFakeStore() *fakeStore {
@@ -46,7 +64,145 @@ func newFakeStore() *fakeStore {
 		participants: map[string][]domain.GroupParticipant{},
 		syncedAt:     map[string]int64{},
 		media:        map[string]domain.MediaFiles{},
+		timers:       map[string]chatTimer{},
+		labels:       map[string]string{},
+		marks:        map[string]domain.ChatMark{},
+		markedAt:     map[string]int64{},
+		synced:       map[string]bool{},
 	}
+}
+
+func markKey(m domain.ChatMark) string { return m.ChatJID + "|" + string(m.Kind) + "|" + m.LabelID }
+
+func (s *fakeStore) HasChat(jids ...string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(jids, func(jid string) bool { return s.chats[jid] != nil }), nil
+}
+
+func (s *fakeStore) KnowsContact(jids ...string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(jids, func(jid string) bool { return s.chats[jid] != nil || s.contacts[jid] != nil }), nil
+}
+
+func (s *fakeStore) SaveLabel(l domain.Label, deleted bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.labels[l.ID] = l.Name
+	if deleted {
+		delete(s.labels, l.ID)
+	}
+	return nil
+}
+
+func (s *fakeStore) SaveChatMarks(marks ...domain.ChatMark) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range marks {
+		s.marks[markKey(m)] = m
+		s.markedAt[markKey(m)] = time.Now().UnixMilli()
+	}
+	return nil
+}
+
+func (s *fakeStore) SaveSentMarks(sentAt int64, marks ...domain.ChatMark) error {
+	s.mu.Lock()
+	marks = slices.DeleteFunc(slices.Clone(marks), func(m domain.ChatMark) bool { return s.markedAt[markKey(m)] > sentAt })
+	s.mu.Unlock()
+	return s.SaveChatMarks(marks...)
+}
+
+func (s *fakeStore) ChatMarks(jids ...string) ([]domain.ChatMark, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.ChatMark
+	for _, m := range s.marks {
+		if slices.Contains(jids, m.ChatJID) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) ReplaceAppState(snap store.AppStateSnapshot) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, m := range s.marks {
+		if slices.Contains(snap.Kinds, m.Kind) {
+			delete(s.marks, k)
+		}
+	}
+	for _, m := range snap.Marks {
+		s.marks[markKey(m)] = m
+	}
+	for _, l := range snap.Labels {
+		s.labels[l.ID] = l.Name
+	}
+	s.synced[snap.Name] = true
+	return nil
+}
+
+func (s *fakeStore) AppStateSynced(name string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.synced[name], nil
+}
+
+func (s *fakeStore) ForgetAppState(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.synced, name)
+	return nil
+}
+
+// mark returns the value of a mark, or -99 when there is none.
+func (s *fakeStore) mark(jid string, kind domain.MarkKind, label string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m, ok := s.marks[markKey(domain.ChatMark{ChatJID: jid, Kind: kind, LabelID: label})]; ok {
+		return m.Value
+	}
+	return -99
+}
+
+func (s *fakeStore) SaveReceipt(ids []string, read bool, at int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.receipts = append(s.receipts, savedReceipt{ids: ids, read: read, at: at})
+	return nil
+}
+
+func (s *fakeStore) SetChatTimer(chatJID string, seconds uint32, setAt int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timers[chatJID].setAt <= setAt {
+		s.timers[chatJID] = chatTimer{seconds: seconds, setAt: setAt}
+	}
+	return nil
+}
+
+func (s *fakeStore) ChatTimer(chatJID, other string) (uint32, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.timers[chatJID]
+	if o := s.timers[other]; o.setAt > t.setAt {
+		t = o
+	}
+	return t.seconds, t.setAt, nil
+}
+
+func (s *fakeStore) OldestMessage(chatJID string) (*domain.StoredMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var oldest *domain.StoredMessage
+	for _, m := range s.messages {
+		if m.ChatJID == chatJID && (oldest == nil || m.TS < oldest.TS) {
+			cp := *m
+			oldest = &cp
+		}
+	}
+	return oldest, nil
 }
 
 func (s *fakeStore) InsertMessageIfNew(m domain.StoredMessage, rawJSON string) (bool, error) {
@@ -461,6 +617,75 @@ type fakeClient struct {
 	downloaded  whatsmeow.DownloadableMessage
 	downloadDL  time.Time
 	handler     whatsmeow.EventHandlerWithSuccessStatus
+	// expiredPath is a direct path whose download answers 410.
+	expiredPath string
+	// onRetry and onHistory answer the requests made to the phone, when set.
+	onRetry   func(info *types.MessageInfo, mediaKey []byte)
+	onHistory func(oldest *types.MessageInfo, count int)
+	onWhats   []types.IsOnWhatsAppResponse
+	// The profile of any contact.
+	infoErr     error
+	verified    *types.VerifiedName
+	business    *types.BusinessProfile
+	pictureErr  error
+	downloadErr error
+	onInfo      func()
+	onPicture   func(ctx context.Context, params *whatsmeow.GetProfilePictureParams) error
+	// collections is what AppStateSnapshot reads, and patches what SendAppState received.
+	collections   map[appstate.WAPatchName][]appstate.Mutation
+	collectionErr error
+	patches       []appstate.PatchInfo
+	patchErr      error
+	// onSnapshot and onPatch run before each of those calls answers, when set.
+	onSnapshot func() error
+	onPatch    func()
+}
+
+func (f *fakeClient) AppStateSnapshot(_ context.Context, name appstate.WAPatchName) ([]appstate.Mutation, error) {
+	if f.onSnapshot != nil {
+		if err := f.onSnapshot(); err != nil {
+			return nil, err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.collections[name], f.collectionErr
+}
+
+func (f *fakeClient) SendAppState(_ context.Context, patch appstate.PatchInfo) error {
+	if f.onPatch != nil {
+		f.onPatch()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.patchErr != nil {
+		return f.patchErr
+	}
+	f.patches = append(f.patches, patch)
+	return nil
+}
+
+func (f *fakeClient) SendMediaRetryReceipt(_ context.Context, info *types.MessageInfo, mediaKey []byte) error {
+	f.record("retry " + info.ID + " " + info.Chat.String())
+	if f.onRetry != nil {
+		f.onRetry(info, mediaKey)
+	}
+	return nil
+}
+
+func (f *fakeClient) GenerateMessageID() types.MessageID { return "request" }
+
+func (f *fakeClient) RequestHistory(_ context.Context, _ types.MessageID, oldest *types.MessageInfo, count int) error {
+	f.record(fmt.Sprintf("history %s %s %d", oldest.ID, oldest.Chat, count))
+	if f.onHistory != nil {
+		f.onHistory(oldest, count)
+	}
+	return nil
+}
+
+func (f *fakeClient) IsOnWhatsApp(_ context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error) {
+	f.record("onwhatsapp " + strings.Join(phones, ","))
+	return f.onWhats, nil
 }
 
 func newFakeClient(name string) *fakeClient {
@@ -517,13 +742,45 @@ func (f *fakeClient) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelIt
 
 func (f *fakeClient) GetUserInfo(_ context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error) {
 	f.record(f.name + ":userinfo")
+	if f.onInfo != nil {
+		f.onInfo()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := map[types.JID]types.UserInfo{}
 	for _, j := range jids {
-		out[j] = types.UserInfo{Status: f.about, PictureID: f.pictureID}
+		out[j] = types.UserInfo{Status: f.about, PictureID: f.pictureID, VerifiedName: f.verified}
 	}
-	return out, nil
+	return out, f.infoErr
+}
+
+func (f *fakeClient) GetBusinessProfile(_ context.Context, jid types.JID) (*types.BusinessProfile, error) {
+	f.record(f.name + ":business:" + jid.String())
+	if f.business == nil {
+		return nil, errors.New("missing jid in business profile")
+	}
+	return f.business, nil
+}
+
+func (f *fakeClient) GetProfilePictureInfo(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
+	f.record(f.name + ":picture:" + jid.String() + ":" + params.ExistingID)
+	if f.onPicture != nil {
+		if err := f.onPicture(ctx, params); err != nil {
+			return nil, err
+		}
+	}
+	if f.pictureErr != nil {
+		return nil, f.pictureErr
+	}
+	if f.pictureID == params.ExistingID {
+		return nil, nil
+	}
+	return &types.ProfilePictureInfo{ID: f.pictureID, URL: "photo of " + f.pictureID}, nil
+}
+
+func (f *fakeClient) DownloadPhoto(_ context.Context, url string) ([]byte, error) {
+	f.record(f.name + ":download:" + url)
+	return []byte(url), f.downloadErr
 }
 
 func (f *fakeClient) SetAbout(_ context.Context, text string) error {
@@ -614,6 +871,9 @@ func (f *fakeClient) Download(ctx context.Context, msg whatsmeow.DownloadableMes
 	f.downloadDL, _ = ctx.Deadline()
 	f.mu.Unlock()
 	f.record("download")
+	if f.expiredPath != "" && msg.GetDirectPath() == f.expiredPath {
+		return nil, fmt.Errorf("download: %w", whatsmeow.ErrMediaDownloadFailedWith410)
+	}
 	return []byte("bytes"), nil
 }
 

@@ -130,6 +130,67 @@ func IsRedundantMessage(m *waE2E.Message) bool {
 	return assoc != nil && assoc.AssociationType != nil && IsMediaCopyAssociation(assoc.GetAssociationType())
 }
 
+// contextInfoOf finds the content of an unwrapped message that carries a contextInfo, and
+// that field, or ok false when it has none.
+func contextInfoOf(m *waE2E.Message) (content protoreflect.Message, field protoreflect.FieldDescriptor, ok bool) {
+	if m == nil {
+		return nil, nil, false
+	}
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() {
+			return true
+		}
+		if ci := fd.Message().Fields().ByName("contextInfo"); ci != nil {
+			content, field, ok = v.Message(), ci, true
+			return false
+		}
+		return true
+	})
+	return content, field, ok
+}
+
+// Timer reads what an unwrapped message says about the disappearing messages timer of its
+// chat: a change of the setting (seconds 0 is off), or a message sent under a timer. setAt
+// is when the timer was set (epoch seconds), 0 when not told. ok is false when the message
+// says nothing: a message without a timer does not mean that the timer is off.
+func Timer(m *waE2E.Message) (seconds uint32, setAt int64, ok bool) {
+	if p := m.GetProtocolMessage(); p != nil && p.Type != nil && p.GetType() == waE2E.ProtocolMessage_EPHEMERAL_SETTING {
+		return p.GetEphemeralExpiration(), p.GetEphemeralSettingTimestamp(), true
+	}
+	content, field, found := contextInfoOf(m)
+	if !found || !content.Has(field) {
+		return 0, 0, false
+	}
+	ci, isCI := content.Get(field).Message().Interface().(*waE2E.ContextInfo)
+	if !isCI || ci.GetExpiration() == 0 {
+		return 0, 0, false
+	}
+	return ci.GetExpiration(), ci.GetEphemeralSettingTimestamp(), true
+}
+
+// SetTimer makes an outgoing message disappear after seconds, as WhatsApp clients do in a
+// chat with a timer set at setAt (epoch seconds). Plain text becomes an extended text, the
+// only text that carries a contextInfo.
+func SetTimer(m *waE2E.Message, seconds uint32, setAt int64) {
+	if m.Conversation != nil {
+		m.ExtendedTextMessage = &waE2E.ExtendedTextMessage{Text: m.Conversation}
+		m.Conversation = nil
+	}
+	inner, _ := Unwrap(m)
+	content, field, ok := contextInfoOf(inner)
+	if !ok {
+		return
+	}
+	ci, ok := content.Mutable(field).Message().Interface().(*waE2E.ContextInfo)
+	if !ok {
+		return
+	}
+	ci.Expiration = &seconds
+	if setAt > 0 {
+		ci.EphemeralSettingTimestamp = &setAt
+	}
+}
+
 // HasContent reports whether a message carries anything besides key distribution and
 // context metadata. whatsmeow dispatches one event per encrypted node, and a group
 // message often comes as a node with only the senderKeyDistributionMessage followed by

@@ -145,6 +145,7 @@ func (c *Conn) SendText(ctx context.Context, chatJID, text string, quoted *Quote
 	} else {
 		msg.Conversation = proto.String(text)
 	}
+	c.applyTimer(ctx, cl, to, msg)
 	resp, err := cl.SendMessage(ctx, to, msg)
 	if err != nil {
 		return "", err
@@ -169,6 +170,7 @@ func (c *Conn) SendMessage(ctx context.Context, chatJID string, msg *waE2E.Messa
 	if err != nil {
 		return "", err
 	}
+	c.applyTimer(ctx, cl, to, msg)
 	resp, err := cl.SendMessage(ctx, to, msg)
 	if err != nil {
 		return "", err
@@ -486,7 +488,8 @@ func (c *Conn) IsViewOnce(messageID string) (bool, error) {
 
 // Download fetches and decrypts the media of a stored message, unwrapping view-once
 // first. It returns the bytes and the mime type the sender declared. whatsmeow's
-// ErrMediaDownloadFailedWith404 and 410 (media expired on the CDN) pass through wrapped.
+// ErrMediaDownloadFailedWith404 and 410 (media expired on the CDN) pass through wrapped,
+// after the phone was asked to upload the file again and could not.
 // The download is bounded by mediaDownloadTimeout, whatever the caller's context.
 func (c *Conn) Download(ctx context.Context, messageID string) ([]byte, string, error) {
 	cl, err := c.requireClient()
@@ -505,6 +508,9 @@ func (c *Conn) Download(ctx context.Context, messageID string) ([]byte, string, 
 	dctx, cancel := context.WithTimeout(ctx, mediaDownloadTimeout)
 	defer cancel()
 	data, err := cl.Download(dctx, media)
+	if isExpired(err) {
+		data, err = c.downloadAgain(dctx, cl, messageID, media, err)
+	}
 	if err != nil {
 		return nil, mime, fmt.Errorf("download media: %w", err)
 	}

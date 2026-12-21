@@ -35,9 +35,9 @@ The token is generated on first boot in `$WA_BRIDGE_HOME/token` (mode `600`), or
 missing or wrong token is `401 UNAUTHORIZED`.
 
 The [autoreply mode](#autoreply) has a token of its own, in
-`$WA_BRIDGE_HOME/autoreply-token`. It is accepted only on `POST /auto/reply` and
-`POST /auto/follow-up`, and those routes accept nothing else: the API token there is
-`403 AUTOREPLY_TOKEN_REQUIRED`, and the autoreply token on any other route is
+`$WA_BRIDGE_HOME/autoreply-token`. It is accepted only on `POST /auto/reply`,
+`POST /auto/follow-up` and `POST /auto/stage`, and those routes accept nothing else: the API
+token there is `403 AUTOREPLY_TOKEN_REQUIRED`, and the autoreply token on any other route is
 `403 AUTOREPLY_TOKEN_NOT_ALLOWED`.
 
 Never put the token in a URL.
@@ -95,17 +95,22 @@ versions; do not parse it. `detail` is present only for some codes.
 | `MENTION_NOT_GROUP_CHAT` | 400 | `/send/draft` | `mentions` in a one-to-one chat |
 | `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
 | `UNAUTHORIZED` | 401 | any route | token missing or wrong |
-| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply`, `/auto/follow-up` | called with the API token; the route takes only the autoreply token |
-| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply` and `/auto/follow-up` | called with the autoreply token |
+| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply`, `/auto/follow-up`, `/auto/stage` | called with the API token; the route takes only the autoreply token |
+| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply`, `/auto/follow-up` and `/auto/stage` | called with the autoreply token |
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
-| `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown `sendId`, or unknown route |
+| `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown chat or contact (labels, organize, profile), unknown `sendId`, or unknown route |
+| `LABEL_NOT_FOUND` | 404 | `/chats/:jid/labels` | the account has no label with that name (`detail.missing`). Labels are created on the phone |
+| `LABELS_NOT_SYNCED` | 409 | `/chats/:jid/labels` | the labels of the account were not read from WhatsApp yet |
+| `NOT_ON_WHATSAPP` | 404 | `/send/draft` | the number was never contacted and WhatsApp says it has no account |
+| `HISTORY_NO_MESSAGES` | 404 | `/chats/:jid/history` | the daemon has no message of the chat to start from |
 | `DRAFT_NOT_FOUND` | 404 | confirms, discards | token unknown, already used, discarded or expired; or dashboard draft id unknown |
 | `QUOTE_NOT_FOUND` | 404 | `/send/draft` | `quoteMessageId` does not exist |
 | `MEDIA_NOT_FOUND` | 404 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` does not exist or is not readable |
 | `MENTION_NOT_IN_GROUP` | 404 | `/send/draft` | a mention did not match any group member. `detail.groupMembers` is the member count |
 | `AMBIGUOUS_CONTACT` | 409 | `/send/draft` | `to` matched several contacts with close scores. `detail.candidates` lists them (`ContactMatch[]`) |
 | `DRAFT_ALREADY_PENDING` | 409 | drafts | the chat already has an active draft. `detail.draftId` is its opaque id (the same as in `GET /gate`), never the confirm token |
+| `HISTORY_BUSY` | 409 | `/chats/:jid/history` | another history request is still waiting for the phone |
 | `QUOTE_WRONG_CHAT` | 409 | `/send/draft` | the quoted message belongs to another chat |
 | `MENTION_AMBIGUOUS` | 409 | `/send/draft` | a mention matched several members. `detail.candidates` lists up to 8 |
 | `NOT_PAIRING` | 409 | `/session/pair-code` | no pairing round is showing a QR code yet; start one with `POST /session/pair` or wait for the QR |
@@ -135,7 +140,7 @@ problem is in `MediaArtifact.error`:
 
 | `error` starts with | Meaning |
 |---|---|
-| `MEDIA_EXPIRED` | WhatsApp servers no longer have the file |
+| `MEDIA_EXPIRED` | WhatsApp servers no longer have the file, and the phone did not upload it again when asked (it is off, or no longer has it). A later call asks again |
 | `RAW_UNAVAILABLE` | the daemon does not have the original message (older than the history window) |
 | `UNSUPPORTED_MEDIA_TYPE` | the message has no downloadable media |
 | `DOWNLOAD_FAILED` | network failure while downloading |
@@ -153,6 +158,7 @@ problem is in `MediaArtifact.error`:
 | GET | `/chats` | `?limit=30&only_unread=false` | `{ chats: ChatSummary[] }` |
 | GET | `/contacts/resolve` | `?q=<query>` | `{ matches: ContactMatch[] }` |
 | POST | `/contacts/alias` | `{ alias, jid }` | `{ ok: true }` |
+| GET | `/contacts/:jid/profile` | | `ContactProfile` |
 | GET | `/groups/:jid/participants` | `?refresh=false` | `{ participants: GroupMember[] }` |
 | GET | `/messages` | `?chat=<jid>&limit=50&since=<ms>` | `{ messages: StoredMessage[] }` |
 | GET | `/search` | `?q=<terms>&chat=<jid>&since=<ms>&limit=20` | `{ hits: SearchHit[] }` |
@@ -169,6 +175,10 @@ problem is in `MediaArtifact.error`:
 | POST | `/send/delete/draft` | `{ messageId }` | `SendDraft` with `action: "delete"` |
 | POST | `/send/delete/confirm` | `{ confirmToken }` | `{ action: "delete", messageId, chatJid }` |
 | POST | `/chats/:jid/read` | | `{ ok: true }` |
+| POST | `/chats/:jid/history` | `{ count? }` | `HistoryFetch` |
+| GET | `/labels` | | `{ synced, labels: Label[] }` |
+| POST | `/chats/:jid/labels` | `{ add?, remove? }` | `{ changed }` |
+| POST | `/chats/:jid/organize` | `{ action, hours? }` | `{ ok: true }` |
 | POST | `/messages/:id/react` | `{ emoji }` | `{ ok: true }` |
 | GET | `/metrics/summary` | `?window=86400000` | `MetricsSummary` |
 | GET | `/metrics/calls` | `?limit=100&errors=false&window=86400000` | `{ calls: CallRecord[] }` |
@@ -180,6 +190,7 @@ problem is in `MediaArtifact.error`:
 | GET | `/instances` | | `{ instances: InstanceView[] }` |
 | POST | `/auto/reply` | `{ chatJid, text, replyToMessageId? }` | `{ sendId, etaMs }` (autoreply token only) |
 | POST | `/auto/follow-up` | `{ chatJid, text }` | `{ sendId, etaMs }` (autoreply token only) |
+| POST | `/auto/stage` | `{ chatJid, stage }` | `{ chatJid, stage, removed, changed }` (autoreply token only) |
 | GET | `/auto` | `?chat=<jid>` | `AutoReplyStatus` with `chat` |
 | POST | `/auto/pause` | | `AutoReplyStatus` |
 | POST | `/auto/resume` | | `AutoReplyStatus` |
@@ -273,11 +284,19 @@ unread messages.
       "isGroup": false,
       "lastMessageAt": 1765400000000,
       "unreadCount": 1,
-      "phoneJid": "5511999998888@s.whatsapp.net"
+      "phoneJid": "5511999998888@s.whatsapp.net",
+      "pinned": true,
+      "muted": true,
+      "mutedUntil": 1765430000000,
+      "labels": ["Proposta"]
     }
   ]
 }
 ```
+
+`archived`, `pinned`, `muted`, `mutedUntil` and `labels` say how the owner organized the
+chat, and are left out when they do not apply. A chat muted for good has `muted` without
+`mutedUntil`. `archived` can be out of date when "keep chats archived" is off on the phone.
 
 ### GET /contacts/resolve
 
@@ -310,6 +329,39 @@ A name matches the one saved in the account's address book or the contact's own 
 ```
 
 Response: `{ "ok": true }`. The change is audited.
+
+### GET /contacts/:jid/profile
+
+What a person or a group shows of itself on WhatsApp: the business profile and the photo.
+
+```json
+{
+  "jid": "123456789012345@lid",
+  "business": {
+    "name": "Padaria Central",
+    "address": "Rua A, 1",
+    "email": null,
+    "categories": ["Bakery"],
+    "timezone": "America/Sao_Paulo",
+    "hours": [{ "day": "mon", "mode": "specific_hours", "open": "09:00", "close": "18:30" }]
+  },
+  "photoStatus": "ok",
+  "photoPath": "/home/user/.whats-bridge/media/profile-photos/123456789012345_lid/1765400000.jpg"
+}
+```
+
+- Only for chats and contacts the daemon knows; any other JID is `404 NOT_FOUND`, so the
+  route cannot be used to look up numbers. An alias alone does not make a contact known, and
+  neither does being in a group with the account.
+- `business` is `null` for an account that is not a business, and for a group. A field the
+  business left empty, or that could not be read, is `null` or `[]`. `mode` is what WhatsApp
+  sends, such as `specific_hours`, `open_24h` or `appointment_only`; `open` and `close` are
+  `null` when it has no hours.
+- `photoStatus` is `ok`, `none` (no photo), `hidden` (the person does not show it to this
+  account) or `failed` (it could not be read now). `photoPath` is `null` unless it is `ok`.
+- Every call asks WhatsApp, but the photo is downloaded again only when it changed. It
+  leaves the disk with `WA_RETENTION_MEDIA_DAYS`, or when a call finds that the person took
+  it down or hid it.
 
 ### GET /groups/:jid/participants
 
@@ -367,6 +419,12 @@ only messages at or after that timestamp.
 `poll`, `reaction` or `unknown`. `mediaState` is `none`, `pending`, `ready`, `failed` or
 `expired`. A message with `hasMedia: true` does not carry the file; call
 `POST /media/:messageId`.
+
+The account's own messages in a direct chat also carry `deliveredAt` and `readAt` (epoch
+ms) once the other phone received and read them. They are omitted while unknown, on
+messages from other people and in groups, where each member has a receipt of their own.
+`readAt` needs read receipts on for both sides, so its absence does not prove that the
+message was not read. Receipts that arrived before schema migration 11 were not kept.
 
 ### GET /search
 
@@ -645,6 +703,59 @@ the one active draft per chat do. The time window is checked again at confirm.
 ### POST /chats/:jid/read
 
 Marks a chat as read. Response: `{ "ok": true }`.
+
+### POST /chats/:jid/history
+
+Asks the phone for messages older than the oldest one stored in the chat, and waits up to
+45 seconds for them. `count` is optional, from 1 to 50 (default 50).
+
+```json
+{ "chatJid": "123456789012345@lid", "complete": true, "imported": 50, "oldestAt": 1755400000000 }
+```
+
+- `complete: false` means that the phone did not answer in time. Its answer is still stored
+  if it arrives later.
+- `complete: true` with `imported: 0` means that the phone sent nothing new.
+- The messages are read with `GET /messages`. They do not count as unread, do not reach
+  `/events` and are not limited by `WA_HISTORY_DAYS`. Message retention
+  (`WA_RETENTION_MESSAGES_DAYS`), when on, still deletes the ones older than its limit.
+- One request runs at a time (`409 HISTORY_BUSY`). A chat without any stored message is
+  `404 HISTORY_NO_MESSAGES`.
+
+### GET /labels
+
+The labels of the account (lists, on a personal account), without the ones WhatsApp fills by
+itself, such as unread or groups. `synced: false` means that they were not read from
+WhatsApp yet.
+
+```json
+{ "synced": true, "labels": [{ "id": "7", "name": "Proposta" }] }
+```
+
+### POST /chats/:jid/labels
+
+```json
+{ "add": ["Proposta"], "remove": ["Novo"] }
+```
+
+Puts labels on a chat and takes others off, by name, without minding case or extra spaces.
+At least one name is required. Response: `{ "changed": true }`, or `false` when the chat was
+already like that. The daemon never creates a label: a name that does not exist is
+`404 LABEL_NOT_FOUND`, and nothing changes. Any other field in the body is `400 VALIDATION`.
+Nobody but the owner sees labels. The `chat.labeled` audit event has what really changed, in
+`added` and `removed`.
+
+### POST /chats/:jid/organize
+
+```json
+{ "action": "mute", "hours": 8 }
+```
+
+`action` is `archive`, `unarchive`, `pin`, `unpin`, `mute` or `unmute`. `hours`, from 1 to
+8760, is only for `mute`; without it the chat is muted for good. Archiving also unpins the
+chat, as on the phone. Any other field in the body is `400 VALIDATION`. Response:
+`{ "ok": true }`. WhatsApp limits how many chats can be
+pinned, and the daemon does not check that limit.
 
 ### POST /messages/:id/react
 
@@ -950,6 +1061,34 @@ message) does not count in `followup_chat`, `followup_day` nor
 normal reply through `/auto/reply`, and the count of follow-ups without an answer starts
 again.
 
+### POST /auto/stage
+
+Takes only the autoreply token. Puts a person's chat in a stage: one of the labels listed in
+`WA_AUTOREPLY_STAGES` ([ADR 0016](adr/0016-organize-chats-and-label-their-stage.md)).
+
+```json
+{ "chatJid": "5511999998888@s.whatsapp.net", "stage": "Proposta" }
+```
+
+```json
+{ "chatJid": "123456789012345@lid", "stage": "Proposta", "removed": ["Novo"], "changed": true }
+```
+
+The label of the stage goes on and the labels of the other stages come off; `removed` has
+the stages the chat was in. Other labels stay. `changed: false` means that the chat was
+already in that stage. Any other field in the body is `400 VALIDATION`.
+
+It sends no message, so quiet hours and the limits of the mode do not apply. It is refused
+as a reply is with `AUTOREPLY_DISABLED`, `AUTOREPLY_PAUSED`, `AUTOREPLY_NOT_DIRECT_CHAT`,
+`AUTOREPLY_BLOCKED`, `AUTOREPLY_CHAT_PAUSED` and `AUTOREPLY_TAKEOVER`, and also with:
+
+| Code | HTTP | When |
+|---|---|---|
+| `AUTOREPLY_STAGES_NOT_SET` | 409 | `WA_AUTOREPLY_STAGES` is empty |
+| `AUTOREPLY_STAGE_UNKNOWN` | 400 | the stage is not in the list (`detail.stages`) |
+| `AUTOREPLY_STAGE_LABEL_MISSING` | 409 | the account has no label with that name, or the labels were not read yet (`detail.synced: false`) |
+| `AUTOREPLY_NEW_CONTACT` | 409 | the person never wrote in this chat |
+
 ### GET /auto
 
 The state of the mode, with the API token. `?chat=<jid>` adds the state of that chat.
@@ -996,6 +1135,8 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
     "sentLastDay": 3,
     "refusedLastHour": 1
   },
+  "stages": [{ "name": "Novo", "hasLabel": true }, { "name": "Proposta", "hasLabel": false }],
+  "stagesSynced": true,
   "chat": null
 }
 ```
@@ -1012,7 +1153,10 @@ follow-ups of the last hour and day (only those that delivered something) and th
 refused in the last hour; `maxUnanswered` is `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED`.
 `counters.sentLastHour` and `counters.sentLastDay` include the follow-ups;
 `counters.refusedLastHour` counts only the refused replies, so a refused follow-up counts
-once, in `followUp.refusedLastHour`. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
+once, in `followUp.refusedLastHour`, and a refused stage is only in the audit. `stages` is
+`WA_AUTOREPLY_STAGES`, `[]` when empty; `hasLabel: false` means that the label has to be
+created on the phone, unless `stagesSynced` is `false`: then the labels were not read from
+WhatsApp yet, and nothing is known about them. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
 (`{ chatJid, paused, reason, pausedUntil }`, `reason` being `manual`, `takeover` or `null`),
 or `null` without `?chat=`.
 
@@ -1100,7 +1244,8 @@ chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
 | Action | When | `detail` |
 |---|---|---|
 | `autoreply.sent` | a reply or a follow-up was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, `owner: true` for a message to the owner's chat, and `consultFor` for a consultation, and `ownerApproval: true` with `ownerApprovalMessageId` for a reply the owner released, `kind: "followup"` for a follow-up |
-| `autoreply.refused` | a reply or a follow-up was refused | `code`, `scope` for `RATE_LIMITED`, `reason` when the refusal has one, `kind: "followup"` for a follow-up |
+| `autoreply.refused` | a reply, a follow-up or a stage was refused | `code`, `scope` for `RATE_LIMITED`, `reason` when the refusal has one, `kind: "followup"` for a follow-up, `kind: "stage"` for a stage |
+| `autoreply.stage` | a chat changed stage | `stage`, `removed` |
 | `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
 | `autoreply.resumed` | the mode or a chat was resumed | `scope` |
 | `autoreply.takeover` | a human started answering a chat | `messageId`, `source` (`whatsapp` for the phone or another device, `gate` for the dashboard or an agent), `agent`, `pausedUntil` |
@@ -1192,7 +1337,8 @@ With `errors=true`, only calls with status `error` from the last `window` millis
 
 `action` is one of `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`,
 `send.cancelled`, `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
-`media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`. `outcome` is `ok`,
+`media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`,
+`chat.organized`, `chat.labeled`, or one of the [autoreply mode](#audit-events-of-the-mode). `outcome` is `ok`,
 `error` or `denied`.
 
 ### GET /status

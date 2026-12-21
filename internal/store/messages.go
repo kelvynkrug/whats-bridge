@@ -176,11 +176,14 @@ func (s *Store) SearchMessages(opts SearchMessagesOptions) ([]domain.SearchHit, 
 
 // ListMessages lists a chat's messages, newest first, optionally only from since on. Each
 // message carries SenderPhoneJID: the real phone when the sender is a LID and the number
-// is known (contacts.phone_jid), otherwise nil.
+// is known (contacts.phone_jid), otherwise nil. The account's own messages also carry when
+// they were delivered and read, when known.
 func (s *Store) ListMessages(chatJID string, limit int, since *int64) ([]domain.StoredMessage, error) {
 	base := `SELECT ` + messageCols + `,
-             CASE WHEN m.sender_jid LIKE '%@lid' THEN ct.phone_jid END AS sender_phone_jid
+             CASE WHEN m.sender_jid LIKE '%@lid' THEN ct.phone_jid END AS sender_phone_jid,
+             CASE WHEN m.from_me = 1 THEN r.delivered_at END, CASE WHEN m.from_me = 1 THEN r.read_at END
         FROM messages m
+        LEFT JOIN message_receipts r ON r.message_id = m.id
         LEFT JOIN contacts ct ON ct.jid = m.sender_jid`
 	var rows *sql.Rows
 	var err error
@@ -196,11 +199,12 @@ func (s *Store) ListMessages(chatJID string, limit int, since *int64) ([]domain.
 	out := make([]domain.StoredMessage, 0)
 	for rows.Next() {
 		var phone *string
-		m, err := scanMessage(rows, &phone)
+		var delivered, read *int64
+		m, err := scanMessage(rows, &phone, &delivered, &read)
 		if err != nil {
 			return nil, err
 		}
-		m.SenderPhoneJID = phone
+		m.SenderPhoneJID, m.DeliveredAt, m.ReadAt = phone, delivered, read
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -503,7 +507,10 @@ func (s *Store) ListChats(limit int, onlyUnread bool) ([]domain.ChatSummary, err
 		c.IsGroup = isGroup == 1
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return out, s.fillMarks(out)
 }
 
 // ClearUnread resets a chat's unread counter (when the chat is marked as read).

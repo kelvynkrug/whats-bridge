@@ -19,6 +19,7 @@ type Store interface {
 	ListMessages(chatJID string, limit int, since *int64) ([]domain.StoredMessage, error)
 	SearchMessages(opts store.SearchMessagesOptions) ([]domain.SearchHit, error)
 	GetMessage(id string) (*domain.StoredMessage, error)
+	Labels() (domain.Labels, error)
 }
 
 // WhatsApp is the part of the WhatsApp connection the API uses.
@@ -31,6 +32,16 @@ type WhatsApp interface {
 	GetGroupParticipants(ctx context.Context, groupJID string, refresh bool, maxAge time.Duration) ([]domain.GroupParticipant, error)
 	MarkRead(ctx context.Context, chatJID string) error
 	React(ctx context.Context, chatJID, messageID, emoji string) error
+	// FetchHistory asks the phone for older messages of a chat and waits for them.
+	FetchHistory(ctx context.Context, chatJID string, count int) (domain.HistoryFetch, error)
+	// ContactProfile reads the business profile and the photo of a known chat or contact.
+	ContactProfile(ctx context.Context, jid string) (domain.ContactProfile, error)
+	// OrganizeChat archives, pins or mutes a chat, or undoes it, and returns the canonical
+	// chat. A nil mutedUntil mutes for good.
+	OrganizeChat(ctx context.Context, chatJID string, action domain.ChatAction, mutedUntil *time.Time) (string, error)
+	// LabelChat puts labels on a chat and takes others off, by label id, and returns what was
+	// not like that yet.
+	LabelChat(ctx context.Context, chatJID string, add, remove []string) (domain.LabelChange, error)
 }
 
 // MediaProcessor materializes media on demand. Nil options mean the processor's defaults.

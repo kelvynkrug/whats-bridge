@@ -101,6 +101,24 @@ func TestAutoOnOffStatus(t *testing.T) {
 	}
 }
 
+func TestAutoStatusShowsStagesWithoutALabel(t *testing.T) {
+	st := autoStatus(false)
+	st["stages"] = []any{map[string]any{"name": "Novo", "hasLabel": true}, map[string]any{"name": "Proposta", "hasLabel": false}}
+	for synced, want := range map[bool]string{true: "no label on the account for: Proposta;", false: "were not read from WhatsApp yet"} {
+		st["stagesSynced"] = synced
+		startAutoDaemon(t, st, nil)
+		a, out, errOut := testApp(t)
+		if code := a.main([]string{"auto", "status"}); code != 0 {
+			t.Fatalf("exit %d", code)
+		}
+		all := out.String() + errOut.String()
+		if !strings.Contains(all, "stages: Novo, Proposta") || !strings.Contains(all, want) ||
+			(!synced && strings.Contains(all, "no label")) {
+			t.Fatalf("synced %v:\n%s", synced, all)
+		}
+	}
+}
+
 func TestAutoUsage(t *testing.T) {
 	startAutoDaemon(t, autoStatus(false), nil)
 	a, _, _ := testApp(t)

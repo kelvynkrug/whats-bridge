@@ -571,6 +571,10 @@ func (s *Store) DeleteMessagesBefore(before int64) (int, []domain.MediaFiles, er
 		if _, err := tx.Exec(`DELETE FROM media WHERE message_id IN (SELECT id FROM messages WHERE ts < ?)`, before); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM message_receipts
+          WHERE delivered_at < ? OR message_id IN (SELECT id FROM messages WHERE ts < ?)`, before, before); err != nil {
+			return err
+		}
 		res, err := tx.Exec(`DELETE FROM messages WHERE ts < ?`, before)
 		if err != nil {
 			return err

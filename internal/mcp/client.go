@@ -24,6 +24,9 @@ const (
 	// mediaTimeout is the extended timeout for POST /media/:id, because local video
 	// transcription is slow.
 	mediaTimeout = 360 * time.Second
+	// historyTimeout is the timeout for POST /chats/:jid/history, where the daemon waits
+	// for the phone.
+	historyTimeout = 75 * time.Second
 	// maxResponseBytes caps how much of a daemon response is read.
 	maxResponseBytes = 64 << 20
 )

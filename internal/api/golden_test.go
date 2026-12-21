@@ -271,6 +271,11 @@ func (f goldenStore) GetMessage(id string) (*domain.StoredMessage, error) {
 	return out, f.r.result(c, &out)
 }
 
+func (f goldenStore) Labels() (domain.Labels, error) {
+	f.r.t.Error("the golden calls never list labels")
+	return domain.Labels{}, nil
+}
+
 type goldenWA struct {
 	r      *replay
 	paired chan struct{}
@@ -302,6 +307,26 @@ func (f goldenWA) GetGroupParticipants(_ context.Context, jid string, refresh bo
 
 func (f goldenWA) MarkRead(_ context.Context, jid string) error {
 	return f.r.result(f.r.take("wa", "markRead", jid), nil)
+}
+
+func (f goldenWA) FetchHistory(context.Context, string, int) (domain.HistoryFetch, error) {
+	f.r.t.Error("the golden calls never ask for history")
+	return domain.HistoryFetch{}, nil
+}
+
+func (f goldenWA) ContactProfile(context.Context, string) (domain.ContactProfile, error) {
+	f.r.t.Error("the golden calls never read a contact profile")
+	return domain.ContactProfile{}, nil
+}
+
+func (f goldenWA) OrganizeChat(context.Context, string, domain.ChatAction, *time.Time) (string, error) {
+	f.r.t.Error("the golden calls never organize a chat")
+	return "", nil
+}
+
+func (f goldenWA) LabelChat(context.Context, string, []string, []string) (domain.LabelChange, error) {
+	f.r.t.Error("the golden calls never label a chat")
+	return domain.LabelChange{}, nil
 }
 
 func (f goldenWA) React(_ context.Context, chat, id, emoji string) error {

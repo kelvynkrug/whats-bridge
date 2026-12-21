@@ -1911,7 +1911,10 @@
     'session.paired': ['i-link', 'ok'],
     'session.lost': ['i-unlink', 'err'],
     'alias.set': ['i-tag', ''],
-    'profile.changed': ['i-tag', 'info']
+    'profile.changed': ['i-tag', 'info'],
+    'chat.organized': ['i-tag', ''],
+    'chat.labeled': ['i-tag', ''],
+    'autoreply.stage': ['i-tag', 'info']
   };
 
   function renderAudit(events) {
@@ -1935,7 +1938,8 @@
       var bits = [];
       if (ev.chatJid) bits.push(maskPhone(ev.chatJid));
       if (ev.detail && typeof ev.detail === 'object') {
-        var note = ev.detail.reason || ev.detail.note || ev.detail.message || ev.detail.alias;
+        var note = ev.detail.reason || ev.detail.note || ev.detail.message || ev.detail.alias ||
+          (ev.action === 'autoreply.stage' || ev.action === 'chat.organized' ? ev.detail.stage || ev.detail.action : '');
         if (note) bits.push(String(note));
       }
       mid.appendChild(el('div', 't2', bits.join(' · ') || '-'));

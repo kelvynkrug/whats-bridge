@@ -60,6 +60,9 @@ type AutoReply struct {
 
 	mu      sync.Mutex
 	stateMu sync.Mutex
+	// warned is the last warning of CheckStages.
+	warnMu sync.Mutex
+	warned string
 }
 
 // NewAutoReply builds the autoreply mode on top of the gate and registers it as the
@@ -204,12 +207,31 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 const (
 	kindReply    = ""
 	kindFollowUp = "followup"
+	kindStage    = "stage"
 )
 
 // admit runs the checks every send of the mode starts with: the mode on and not paused (and
 // the follow-up on, for one), a person's chat, the text, the blocklist and the chat's own
 // pause or takeover. It returns the canonical chat.
 func (a *AutoReply) admit(ctx context.Context, traceID, kind, chat, text string, now int64) (string, error) {
+	jid, err := a.admitMode(traceID, kind, chat, now)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_EMPTY", `"text" is empty`))
+	}
+	if n := utf8.RuneCountInString(text); n > a.cfg.MaxChars {
+		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_TOO_LONG",
+			fmt.Sprintf("the text has %d characters; the limit is %d", n, a.cfg.MaxChars)).
+			WithDetail(map[string]any{"chars": n, "maxChars": a.cfg.MaxChars}))
+	}
+	return a.admitChat(ctx, traceID, kind, jid, now)
+}
+
+// admitMode checks that the mode is on and not paused, and that chat is a person's. It
+// returns the chat as asked for.
+func (a *AutoReply) admitMode(traceID, kind, chat string, now int64) (string, error) {
 	if !a.cfg.Enabled {
 		return "", a.refuseKind(traceID, kind, "", now, autoRefusal(http.StatusConflict, "AUTOREPLY_DISABLED",
 			"the autoreply mode is disabled on this daemon (WA_AUTOREPLY_ENABLED)"))
@@ -235,16 +257,13 @@ func (a *AutoReply) admit(ctx context.Context, traceID, kind, chat, text string,
 		}
 		return "", err
 	}
-	if strings.TrimSpace(text) == "" {
-		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_EMPTY", `"text" is empty`))
-	}
-	if n := utf8.RuneCountInString(text); n > a.cfg.MaxChars {
-		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_TOO_LONG",
-			fmt.Sprintf("the text has %d characters; the limit is %d", n, a.cfg.MaxChars)).
-			WithDetail(map[string]any{"chars": n, "maxChars": a.cfg.MaxChars}))
-	}
-	requested := jid
-	jid = a.g.conn.CanonicalChat(ctx, jid)
+	return jid, nil
+}
+
+// admitChat checks the blocklist and the chat's own pause or takeover, and returns the
+// canonical chat.
+func (a *AutoReply) admitChat(ctx context.Context, traceID, kind, requested string, now int64) (string, error) {
+	jid := a.g.conn.CanonicalChat(ctx, requested)
 
 	block, err := a.g.IsBlocked(ctx, requested, jid)
 	if err != nil {
@@ -774,13 +793,17 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 	if err != nil {
 		return out, nil, err
 	}
-	// The refusals of the follow-up have their own counter, in followUp.refusedLastHour.
+	// Only replies count here: a refused follow-up counts in followUp.refusedLastHour, and a
+	// refused stage is only in the audit.
 	for _, e := range events {
-		if _, followUp := e.Detail["kind"]; e.Action == domain.AuditAutoReplyRefused && !followUp {
+		if _, other := e.Detail["kind"]; e.Action == domain.AuditAutoReplyRefused && !other {
 			out.Counters.RefusedLastHour++
 		}
 	}
 	if out.FollowUp, err = a.followUpStatus(now, events, out.Active); err != nil {
+		return out, nil, err
+	}
+	if out.Stages, out.StagesSynced, err = a.stages(); err != nil {
 		return out, nil, err
 	}
 	paused, err := a.g.store.ListPausedAutoReplyChats(now)

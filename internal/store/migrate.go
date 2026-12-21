@@ -53,10 +53,12 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateAutoReply,
 	migrateOwnerApprovals,
 	migrateFollowUps,
+	migrateReceiptsAndTimers,
+	migrateLabelsAndMarks,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 10
+const SchemaLatest = 12
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -342,6 +344,39 @@ func migrateFollowUps(tx *sql.Tx) error {
       CREATE INDEX IF NOT EXISTS idx_autoreply_followups_created ON autoreply_followups(created_at);
       CREATE INDEX IF NOT EXISTS idx_autoreply_messages_ts ON autoreply_messages(ts);
       CREATE INDEX IF NOT EXISTS idx_autoreply_consults_created ON autoreply_consults(created_at);
+    `)
+	return err
+}
+
+// migrateReceiptsAndTimers is step 11: when each sent message was delivered and read, and
+// the disappearing messages timer of each chat. Both have tables of their own because a
+// receipt may arrive before its message is stored, and a timer before its chat.
+func migrateReceiptsAndTimers(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+      CREATE TABLE IF NOT EXISTS message_receipts (
+        message_id TEXT PRIMARY KEY, delivered_at INTEGER, read_at INTEGER);
+      CREATE TABLE IF NOT EXISTS chat_timers (
+        chat_jid TEXT PRIMARY KEY, seconds INTEGER NOT NULL, set_at INTEGER NOT NULL);
+    `)
+	return err
+}
+
+// migrateLabelsAndMarks is step 12: the labels of the account and how each chat is organized
+// (archived, pinned, muted, labeled), mirrored from WhatsApp. chat_marks keeps the address
+// WhatsApp used, so a person may have rows under two. set_at is when the owner made the
+// change, updated_at when the daemon wrote the row. app_state_syncs says which collections
+// of WhatsApp were read in full.
+func migrateLabelsAndMarks(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+      CREATE TABLE IF NOT EXISTS labels (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS chat_marks (
+        chat_jid TEXT NOT NULL, kind TEXT NOT NULL, label_id TEXT NOT NULL DEFAULT '',
+        value INTEGER NOT NULL, set_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        PRIMARY KEY (chat_jid, kind, label_id));
+      CREATE TABLE IF NOT EXISTS app_state_syncs (
+        name TEXT PRIMARY KEY, synced_at INTEGER NOT NULL);
     `)
 	return err
 }

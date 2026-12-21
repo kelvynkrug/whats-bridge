@@ -62,7 +62,12 @@ func (m *recordingMetrics) RecentErrorCalls(windowMs int64, limit int) ([]domain
 	return []domain.CallRecord{{TS: 1, Tool: "wa_media", Status: domain.CallError, Error: domain.Ptr("MEDIA_EXPIRED")}}, nil
 }
 
-type stubWA struct{}
+type stubWA struct {
+	calls []string
+	until *time.Time
+	// added and removed are what LabelChat answers.
+	added, removed []string
+}
 
 func (*stubWA) SessionState() domain.SessionState {
 	return domain.SessionState{State: domain.SessionOpen, Since: 42}
@@ -74,14 +79,33 @@ func (*stubWA) PairCode(context.Context, string) (string, error) {
 func (*stubWA) GetGroupParticipants(context.Context, string, bool, time.Duration) ([]domain.GroupParticipant, error) {
 	return nil, nil
 }
-func (*stubWA) MarkRead(context.Context, string) error              { return nil }
+func (*stubWA) MarkRead(context.Context, string) error { return nil }
+func (*stubWA) FetchHistory(_ context.Context, jid string, count int) (domain.HistoryFetch, error) {
+	return domain.HistoryFetch{ChatJID: jid, Complete: true, Imported: count}, nil
+}
+func (w *stubWA) ContactProfile(_ context.Context, jid string) (domain.ContactProfile, error) {
+	return domain.ContactProfile{JID: jid, PhotoStatus: domain.PhotoNone,
+		Business: &domain.BusinessProfile{Name: domain.Ptr("Padaria"), Categories: []string{}, Hours: []domain.BusinessHours{}}}, nil
+}
+func (w *stubWA) OrganizeChat(_ context.Context, jid string, action domain.ChatAction, until *time.Time) (string, error) {
+	w.calls = append(w.calls, fmt.Sprintf("organize %s %s %v", jid, action, until != nil))
+	w.until = until
+	return "canon:" + jid, nil
+}
+func (w *stubWA) LabelChat(_ context.Context, jid string, add, remove []string) (domain.LabelChange, error) {
+	w.calls = append(w.calls, fmt.Sprintf("label %s +%s -%s", jid, strings.Join(add, ","), strings.Join(remove, ",")))
+	return domain.LabelChange{ChatJID: "canon:" + jid, Added: w.added, Removed: w.removed}, nil
+}
 func (*stubWA) React(context.Context, string, string, string) error { return nil }
 
 // stubStore returns nil slices everywhere, to prove they encode as [].
 type stubStore struct {
-	msg *domain.StoredMessage
-	err error
+	msg    *domain.StoredMessage
+	err    error
+	labels domain.Labels
 }
+
+func (s *stubStore) Labels() (domain.Labels, error) { return s.labels, s.err }
 
 func (s *stubStore) ListChats(int, bool) ([]domain.ChatSummary, error) { return nil, s.err }
 func (s *stubStore) ResolveContact(string) ([]domain.ContactMatch, error) {
@@ -769,6 +793,21 @@ func TestSessionPairCode(t *testing.T) {
 	rec = call(t, s, "POST", "/session/pair-code", `{"phone":"5511999998888"}`)
 	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "NOT_PAIRING") {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFetchHistoryRoute(t *testing.T) {
+	s := newTestServer(t, func(d *Deps) { d.WhatsApp = &stubWA{} })
+	for body, count := range map[string]string{``: "50", `{}`: "50", `{"count":20}`: "20"} {
+		rec := call(t, s, "POST", "/chats/1@lid/history", body)
+		if want := `{"chatJid":"1@lid","complete":true,"imported":` + count + `,"oldestAt":null}`; rec.Code != 200 || rec.Body.String() != want {
+			t.Errorf("body %q: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	for _, body := range []string{`{"count":0}`, `{"count":51}`, `{"count":1.5}`, `{"count":"10"}`} {
+		if rec := call(t, s, "POST", "/chats/1@lid/history", body); rec.Code != 400 {
+			t.Errorf("body %q: %d %s", body, rec.Code, rec.Body.String())
+		}
 	}
 }
 

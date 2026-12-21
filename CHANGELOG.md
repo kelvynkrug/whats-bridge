@@ -66,9 +66,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GET /auto/chats` fails. The counts cover every chat, and only the newest 100 are read in
   full; migration 10 also indexes `autoreply_messages(ts)` and `autoreply_consults(created_at)`
   for it.
+- `deliveredAt` and `readAt` on the account's own messages of direct chats, in
+  `GET /messages` and `wa_read_messages` (schema migration 11).
+- `wa_fetch_history` and `POST /chats/:jid/history`: ask the phone for messages older than
+  the ones the daemon has (ADR 0015).
+- Media that expired on the WhatsApp servers is asked from the phone again before
+  `wa_media` answers `MEDIA_EXPIRED` (ADR 0015).
+- Labels and chat settings are mirrored from WhatsApp: `GET /chats` shows `archived`,
+  `pinned`, `muted`, `mutedUntil` and `labels`, and `wa_list_labels`, `wa_label_chat` and
+  `wa_organize_chat` list the labels, label a chat, and archive, pin or mute it
+  (`GET /labels`, `POST /chats/:jid/labels`, `POST /chats/:jid/organize`, schema migration
+  12). Labels are created on the phone (ADR 0016).
+- `POST /auto/stage`: the autoreply mode marks the stage of a conversation with one of the
+  labels listed in `WA_AUTOREPLY_STAGES`, one at a time. `GET /auto` and `whats-bridge auto
+  status` show the stages and which ones have no label on the account (ADR 0016).
+- `wa_contact_profile`: the business profile (name, address, email, categories, opening
+  hours) and the photo of a known contact or group, backed by `GET /contacts/:jid/profile`.
+- A draft to a number never contacted checks that it is on WhatsApp (`NOT_ON_WHATSAPP`) and
+  uses the address WhatsApp gives, which fixes Brazilian numbers typed with or without the
+  ninth digit.
 
 ### Changed
 
+- Messages sent to a chat with disappearing messages on now disappear too, like the ones
+  sent from the phone.
 - Sends go out one at a time, with a random wait of 60 to 90 seconds before a send to
   someone other than the last recipient (`WA_SEND_GAP_MIN_SECONDS`,
   `WA_SEND_GAP_MAX_SECONDS`).

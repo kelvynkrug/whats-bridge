@@ -233,6 +233,9 @@
       'audit.session.lost': 'sessão perdida',
       'audit.alias.set': 'apelido definido',
       'audit.profile.changed': 'perfil alterado',
+      'audit.chat.organized': 'conversa organizada',
+      'audit.chat.labeled': 'conversa etiquetada',
+      'audit.autoreply.stage': 'estágio alterado pelo bot',
       'audit.outcome': '{label} · {outcome}',
 
       'status.ok': 'ok',
@@ -655,6 +658,9 @@
       'audit.session.lost': 'session lost',
       'audit.alias.set': 'alias set',
       'audit.profile.changed': 'profile changed',
+      'audit.chat.organized': 'chat organized',
+      'audit.chat.labeled': 'chat labeled',
+      'audit.autoreply.stage': 'stage changed by the bot',
       'audit.outcome': '{label} · {outcome}',
 
       'status.ok': 'ok',

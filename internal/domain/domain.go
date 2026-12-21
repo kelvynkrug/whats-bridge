@@ -57,6 +57,30 @@ type StoredMessage struct {
 	// SenderPhoneJID is the real phone JID behind a LID sender. Only GET /messages fills
 	// it; the MCP server removes it. Omitted elsewhere.
 	SenderPhoneJID *string `json:"senderPhoneJid,omitempty"`
+	// DeliveredAt and ReadAt are when the other person's phone received and read a message
+	// of the account (epoch ms). Direct chats only, and ReadAt only when both sides have read
+	// receipts on. Only GET /messages fills them. Omitted elsewhere.
+	DeliveredAt *int64 `json:"deliveredAt,omitempty"`
+	ReadAt      *int64 `json:"readAt,omitempty"`
+}
+
+// HistoryFetch is the result of asking the phone for older messages of a chat.
+type HistoryFetch struct {
+	ChatJID string `json:"chatJid"`
+	// Complete is false when the phone did not answer in time. Its answer is still stored
+	// when it arrives.
+	Complete bool `json:"complete"`
+	Imported int  `json:"imported"`
+	// OldestAt is the oldest message stored in the chat now (epoch ms).
+	OldestAt *int64 `json:"oldestAt"`
+}
+
+// PhoneLookup is what WhatsApp says about a phone number.
+type PhoneLookup struct {
+	Registered bool
+	// JID is the phone JID WhatsApp uses for the number, which may differ from the one asked
+	// (Brazilian numbers with or without the ninth digit). Empty when not told.
+	JID string
 }
 
 // SearchSource says where a search hit matched.
@@ -87,6 +111,13 @@ type ChatSummary struct {
 	// PhoneJID is the real phone JID of a LID-addressed chat. Only GET /chats fills it;
 	// the MCP server removes it. Omitted elsewhere.
 	PhoneJID *string `json:"phoneJid,omitempty"`
+	// How the owner organized the chat, on any device. Only GET /chats fills these, and each
+	// is omitted when it does not apply. MutedUntil is absent on a chat muted for good.
+	Archived   bool     `json:"archived,omitempty"`
+	Pinned     bool     `json:"pinned,omitempty"`
+	Muted      bool     `json:"muted,omitempty"`
+	MutedUntil *int64   `json:"mutedUntil,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
 }
 
 // GroupParticipant is a group member as stored internally. JID is the addressing id in
@@ -377,11 +408,14 @@ const (
 	AuditSessionLost       AuditAction = "session.lost"
 	AuditAliasSet          AuditAction = "alias.set"
 	AuditProfileChanged    AuditAction = "profile.changed"
+	AuditChatOrganized     AuditAction = "chat.organized"
+	AuditChatLabeled       AuditAction = "chat.labeled"
 	AuditAutoReplySent     AuditAction = "autoreply.sent"
 	AuditAutoReplyRefused  AuditAction = "autoreply.refused"
 	AuditAutoReplyPaused   AuditAction = "autoreply.paused"
 	AuditAutoReplyResumed  AuditAction = "autoreply.resumed"
 	AuditAutoReplyTakeover AuditAction = "autoreply.takeover"
+	AuditAutoReplyStage    AuditAction = "autoreply.stage"
 )
 
 // AuditEvent is an append-only audit record. Every send leaves one.
@@ -565,6 +599,30 @@ type FollowUpInput struct {
 	Text    string `json:"text"`
 }
 
+// StageInput is the body of POST /auto/stage (ADR 0016).
+type StageInput struct {
+	ChatJID string `json:"chatJid"`
+	Stage   string `json:"stage"`
+}
+
+// StageChange is the answer of POST /auto/stage.
+type StageChange struct {
+	ChatJID string `json:"chatJid"`
+	// Stage is the stage as written in WA_AUTOREPLY_STAGES.
+	Stage string `json:"stage"`
+	// Removed are the stages the chat was in and left.
+	Removed []string `json:"removed"`
+	// Changed is false when the chat was already in the stage, and in no other.
+	Changed bool `json:"changed"`
+}
+
+// AutoReplyStage is a stage of WA_AUTOREPLY_STAGES in GET /auto.
+type AutoReplyStage struct {
+	Name string `json:"name"`
+	// HasLabel is whether the account has a label with this name.
+	HasLabel bool `json:"hasLabel"`
+}
+
 // FollowUpStatus is the follow-up of the autoreply mode in GET /auto.
 type FollowUpStatus struct {
 	// Enabled is WA_AUTOREPLY_FOLLOWUP_ENABLED; Active adds the mode being active.
@@ -633,6 +691,11 @@ type AutoReplyStatus struct {
 	Owner *string `json:"owner"`
 	// FollowUp is the follow-up message (ADR 0014).
 	FollowUp FollowUpStatus `json:"followUp"`
+	// Stages are the stages a chat may be put in (ADR 0016).
+	Stages []AutoReplyStage `json:"stages"`
+	// StagesSynced is false while the labels were not read from WhatsApp, when HasLabel is
+	// false for every stage without meaning that the label is missing.
+	StagesSynced bool `json:"stagesSynced"`
 }
 
 // Who wrote a message in GET /auto/chats.

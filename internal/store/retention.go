@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -8,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/logx"
 )
 
 // RetentionInterval is how often the daemon runs retention (besides at boot).
@@ -78,6 +81,45 @@ func ChatMediaDir(mediaDir, chatJID string) string {
 func MediaPathsIn(chatDir, messageID, ext string) MediaPaths {
 	base := filepath.Join(chatDir, SanitizePathComponent(messageID))
 	return MediaPaths{File: base + "." + ext, Transcript: base + ".transcript.txt", Frames: base + ".frames"}
+}
+
+// profilePhotos is the folder of the profile photos in the media folder. It cannot be the
+// folder of a chat, which always has the server of its JID in the name.
+const profilePhotos = "profile-photos"
+
+// ProfilePhotoDir is the folder of the profile photo of a person or group.
+func ProfilePhotoDir(mediaDir, jid string) string {
+	return filepath.Join(mediaDir, profilePhotos, SanitizePathComponent(jid))
+}
+
+// removeProfilePhotosBefore deletes the profile photos saved before cutoff (epoch ms). They
+// are not in the database: the next read of the profile downloads the photo again.
+func removeProfilePhotosBefore(mediaDir string, cutoff int64) (removed int, err error) {
+	if mediaDir == "" {
+		return 0, nil
+	}
+	var failed error
+	// A photo may leave at any moment: the next read of the profile replaces it.
+	note := func(err error) {
+		if !errors.Is(err, fs.ErrNotExist) {
+			failed = errors.Join(failed, logx.WithoutPath(err))
+		}
+	}
+	err = filepath.WalkDir(filepath.Join(mediaDir, profilePhotos), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			note(err)
+			return nil
+		}
+		info, err := d.Info()
+		if err == nil && info.ModTime().UnixMilli() < cutoff {
+			if err = os.Remove(path); err == nil {
+				removed++
+			}
+		}
+		note(err)
+		return nil
+	})
+	return removed, errors.Join(err, failed)
 }
 
 // isInside reports whether target is strictly inside root. Nothing outside the media
@@ -169,6 +211,14 @@ func RunRetention(s *Store, log *slog.Logger, r RetentionPolicy, now int64) (Ret
 				break
 			}
 		}
+	}
+
+	if r.MediaDays > 0 {
+		photos, err := removeProfilePhotosBefore(r.MediaDir, now-int64(r.MediaDays)*dayMs)
+		if err != nil {
+			log.Warn("retention: failed to remove profile photos", "error", err)
+		}
+		result.MediaFiles += photos
 	}
 
 	if r.MetricsDays > 0 {

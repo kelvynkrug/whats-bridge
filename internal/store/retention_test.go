@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +98,68 @@ func TestRetentionPrunesMediaKeepsTranscript(t *testing.T) {
 	}
 	if again := must(RunRetention(s, quietLog, cfg, retentionNow)); again.MediaFiles != 0 {
 		t.Fatalf("pruned media must not come back: %+v", again)
+	}
+}
+
+func TestRetentionRemovesOldProfilePhotos(t *testing.T) {
+	s := openTest(t)
+	mediaDir := filepath.Join(t.TempDir(), "media")
+	save := func(jid string, days int64) string {
+		dir := ProfilePhotoDir(mediaDir, jid)
+		ok(t, os.MkdirAll(dir, 0o700))
+		path := filepath.Join(dir, "1.jpg")
+		ok(t, os.WriteFile(path, []byte("photo"), 0o600))
+		at := time.UnixMilli(retentionNow - days*dayMs)
+		ok(t, os.Chtimes(path, at, at))
+		return path
+	}
+	old, recent := save(retentionChat, 40), save("9@lid", 10)
+	others := []string{filepath.Join(ChatMediaDir(mediaDir, retentionChat), "a1.jpg"), filepath.Join(filepath.Dir(mediaDir), "token")}
+	for _, path := range others {
+		ok(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		ok(t, os.WriteFile(path, nil, 0o600))
+		at := time.UnixMilli(retentionNow - 40*dayMs)
+		ok(t, os.Chtimes(path, at, at))
+	}
+	must(RunRetention(s, quietLog, retentionCfg(mediaDir, 0, 0, 0), retentionNow))
+	if !exists(old) {
+		t.Fatal("photo deleted with retention off")
+	}
+	res := must(RunRetention(s, quietLog, retentionCfg(mediaDir, 0, 30, 0), retentionNow))
+	if res.MediaFiles != 1 || exists(old) || !exists(recent) {
+		t.Fatalf("res = %+v, old %v, recent %v", res, exists(old), exists(recent))
+	}
+	for _, path := range others {
+		if !exists(path) {
+			t.Errorf("%s is not a profile photo and was deleted", path)
+		}
+	}
+}
+
+func TestRetentionLogOfProfilePhotos(t *testing.T) {
+	s := openTest(t)
+	run := func(mediaDir string) string {
+		var out bytes.Buffer
+		must(RunRetention(s, slog.New(slog.NewTextHandler(&out, nil)), retentionCfg(mediaDir, 0, 30, 0), retentionNow))
+		return out.String()
+	}
+	if got := run(t.TempDir()); got != "" {
+		t.Errorf("without photos: %s", got)
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root ignores the permissions of a folder")
+	}
+	mediaDir := t.TempDir()
+	dir := ProfilePhotoDir(mediaDir, retentionChat)
+	ok(t, os.MkdirAll(dir, 0o700))
+	path := filepath.Join(dir, "1.jpg")
+	ok(t, os.WriteFile(path, nil, 0o600))
+	at := time.UnixMilli(retentionNow - 40*dayMs)
+	ok(t, os.Chtimes(path, at, at))
+	ok(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if got := run(mediaDir); !strings.Contains(got, "permission denied") || strings.Contains(got, "5551999998888") {
+		t.Errorf("logged %q", got)
 	}
 }
 
