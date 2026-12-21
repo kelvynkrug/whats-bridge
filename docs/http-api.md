@@ -99,7 +99,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply`, `/auto/follow-up` and `/auto/stage` | called with the autoreply token |
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
-| `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown chat (labels, organize), unknown `sendId`, or unknown route |
+| `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown chat or contact (labels, organize, profile), unknown `sendId`, or unknown route |
 | `LABEL_NOT_FOUND` | 404 | `/chats/:jid/labels` | the account has no label with that name (`detail.missing`). Labels are created on the phone |
 | `LABELS_NOT_SYNCED` | 409 | `/chats/:jid/labels` | the labels of the account were not read from WhatsApp yet |
 | `NOT_ON_WHATSAPP` | 404 | `/send/draft` | the number was never contacted and WhatsApp says it has no account |
@@ -158,6 +158,7 @@ problem is in `MediaArtifact.error`:
 | GET | `/chats` | `?limit=30&only_unread=false` | `{ chats: ChatSummary[] }` |
 | GET | `/contacts/resolve` | `?q=<query>` | `{ matches: ContactMatch[] }` |
 | POST | `/contacts/alias` | `{ alias, jid }` | `{ ok: true }` |
+| GET | `/contacts/:jid/profile` | | `ContactProfile` |
 | GET | `/groups/:jid/participants` | `?refresh=false` | `{ participants: GroupMember[] }` |
 | GET | `/messages` | `?chat=<jid>&limit=50&since=<ms>` | `{ messages: StoredMessage[] }` |
 | GET | `/search` | `?q=<terms>&chat=<jid>&since=<ms>&limit=20` | `{ hits: SearchHit[] }` |
@@ -328,6 +329,39 @@ A name matches the one saved in the account's address book or the contact's own 
 ```
 
 Response: `{ "ok": true }`. The change is audited.
+
+### GET /contacts/:jid/profile
+
+What a person or a group shows of itself on WhatsApp: the business profile and the photo.
+
+```json
+{
+  "jid": "123456789012345@lid",
+  "business": {
+    "name": "Padaria Central",
+    "address": "Rua A, 1",
+    "email": null,
+    "categories": ["Bakery"],
+    "timezone": "America/Sao_Paulo",
+    "hours": [{ "day": "mon", "mode": "specific_hours", "open": "09:00", "close": "18:30" }]
+  },
+  "photoStatus": "ok",
+  "photoPath": "/home/user/.whats-bridge/media/profile-photos/123456789012345_lid/1765400000.jpg"
+}
+```
+
+- Only for chats and contacts the daemon knows; any other JID is `404 NOT_FOUND`, so the
+  route cannot be used to look up numbers. An alias alone does not make a contact known, and
+  neither does being in a group with the account.
+- `business` is `null` for an account that is not a business, and for a group. A field the
+  business left empty, or that could not be read, is `null` or `[]`. `mode` is what WhatsApp
+  sends, such as `specific_hours`, `open_24h` or `appointment_only`; `open` and `close` are
+  `null` when it has no hours.
+- `photoStatus` is `ok`, `none` (no photo), `hidden` (the person does not show it to this
+  account) or `failed` (it could not be read now). `photoPath` is `null` unless it is `ok`.
+- Every call asks WhatsApp, but the photo is downloaded again only when it changed. It
+  leaves the disk with `WA_RETENTION_MEDIA_DAYS`, or when a call finds that the person took
+  it down or hid it.
 
 ### GET /groups/:jid/participants
 

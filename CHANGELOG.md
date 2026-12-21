@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /auto/stage`: the autoreply mode marks the stage of a conversation with one of the
   labels listed in `WA_AUTOREPLY_STAGES`, one at a time. `GET /auto` and `whats-bridge auto
   status` show the stages and which ones have no label on the account (ADR 0016).
+- `wa_contact_profile`: the business profile (name, address, email, categories, opening
+  hours) and the photo of a known contact or group, backed by `GET /contacts/:jid/profile`.
 - A draft to a number never contacted checks that it is on WhatsApp (`NOT_ON_WHATSAPP`) and
   uses the address WhatsApp gives, which fixes Brazilian numbers typed with or without the
   ninth digit.

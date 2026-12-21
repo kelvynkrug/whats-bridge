@@ -157,4 +157,15 @@ func TestListChatsShowsHowTheChatIsOrganized(t *testing.T) {
 	if !must(s.HasChat("nope", lid)) || must(s.HasChat("nope")) {
 		t.Error("HasChat")
 	}
+	if !must(s.KnowsContact("nope", itsLID)) || !must(s.KnowsContact(oldPhone)) || must(s.KnowsContact("nope", "")) {
+		t.Error("KnowsContact")
+	}
+	ok(t, s.SetAlias("someone", "5533@s.whatsapp.net"))
+	if must(s.KnowsContact("5533@s.whatsapp.net")) {
+		t.Error("an alias alone made a number known")
+	}
+	ok(t, s.UpsertContact(domain.ContactRecord{JID: "5533@s.whatsapp.net", PushName: domain.Ptr("Bia")}))
+	if !must(s.KnowsContact("nope", "5533@s.whatsapp.net")) {
+		t.Error("a contact without a chat is not known")
+	}
 }

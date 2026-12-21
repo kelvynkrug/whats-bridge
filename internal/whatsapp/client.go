@@ -45,6 +45,12 @@ type waClient interface {
 	Logout(ctx context.Context) error
 	GetQRChannel(ctx context.Context) (<-chan whatsmeow.QRChannelItem, error)
 	GetUserInfo(ctx context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error)
+	// GetBusinessProfile fails for an account that is not a business.
+	GetBusinessProfile(ctx context.Context, jid types.JID) (*types.BusinessProfile, error)
+	// GetProfilePictureInfo returns nil when the photo is still params.ExistingID.
+	GetProfilePictureInfo(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error)
+	// DownloadPhoto downloads the URL of a profile photo.
+	DownloadPhoto(ctx context.Context, url string) ([]byte, error)
 	// SetAbout changes the account's about text.
 	SetAbout(ctx context.Context, text string) error
 	SetGroupPhoto(ctx context.Context, jid types.JID, avatar []byte) (string, error)

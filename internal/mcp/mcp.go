@@ -50,7 +50,7 @@ func Run(ctx context.Context, opts Options) error {
 	return server.Run(ctx, &sdk.IOTransport{Reader: readCloser(in), Writer: writeCloser(out)})
 }
 
-// newServer builds the MCP server with its 21 tools.
+// newServer builds the MCP server with its 22 tools.
 func newServer(opts Options) *sdk.Server {
 	version := opts.Version
 	if version == "" {

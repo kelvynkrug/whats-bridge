@@ -196,6 +196,7 @@ Os detalhes de cada grupo estão em [`docs/installation.md`](docs/installation.m
 | `wa_list_chats` | Lista as conversas, mais recentes primeiro, opcionalmente só as não lidas. |
 | `wa_resolve_contact` | Acha um contato ou grupo por nome, apelido ou número, ordenado por confiança. |
 | `wa_set_alias` | Grava um apelido fixo para um contato ou grupo. |
+| `wa_contact_profile` | Mostra o perfil comercial e a foto de um contato ou grupo. |
 | `wa_group_participants` | Lista os membros de um grupo, usado para marcar alguém. |
 | `wa_read_messages` | Lê as mensagens de uma conversa em JSON estruturado. |
 | `wa_search` | Busca em todas as conversas, incluindo transcrições de áudio e vídeo já processados. |

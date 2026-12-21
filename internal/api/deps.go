@@ -34,6 +34,8 @@ type WhatsApp interface {
 	React(ctx context.Context, chatJID, messageID, emoji string) error
 	// FetchHistory asks the phone for older messages of a chat and waits for them.
 	FetchHistory(ctx context.Context, chatJID string, count int) (domain.HistoryFetch, error)
+	// ContactProfile reads the business profile and the photo of a known chat or contact.
+	ContactProfile(ctx context.Context, jid string) (domain.ContactProfile, error)
 	// OrganizeChat archives, pins or mutes a chat, or undoes it, and returns the canonical
 	// chat. A nil mutedUntil mutes for good.
 	OrganizeChat(ctx context.Context, chatJID string, action domain.ChatAction, mutedUntil *time.Time) (string, error)

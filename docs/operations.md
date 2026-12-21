@@ -137,7 +137,7 @@ Retention runs at boot and every 6 hours. `0` disables an item.
 | Variable | Default | What it removes |
 |---|---|---|
 | `WA_RETENTION_MESSAGES_DAYS` | `0` (never) | messages older than N days, and their media |
-| `WA_RETENTION_MEDIA_DAYS` | `30` | media files on disk; transcripts stay in the database |
+| `WA_RETENTION_MEDIA_DAYS` | `30` | media files and profile photos on disk; transcripts stay in the database |
 | `WA_RETENTION_METRICS_DAYS` | `30` | per call metrics and expired drafts |
 
 The audit log is never deleted, and retention never touches files outside the media

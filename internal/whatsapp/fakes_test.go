@@ -80,6 +80,12 @@ func (s *fakeStore) HasChat(jids ...string) (bool, error) {
 	return slices.ContainsFunc(jids, func(jid string) bool { return s.chats[jid] != nil }), nil
 }
 
+func (s *fakeStore) KnowsContact(jids ...string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(jids, func(jid string) bool { return s.chats[jid] != nil || s.contacts[jid] != nil }), nil
+}
+
 func (s *fakeStore) SaveLabel(l domain.Label, deleted bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -617,6 +623,14 @@ type fakeClient struct {
 	onRetry   func(info *types.MessageInfo, mediaKey []byte)
 	onHistory func(oldest *types.MessageInfo, count int)
 	onWhats   []types.IsOnWhatsAppResponse
+	// The profile of any contact.
+	infoErr     error
+	verified    *types.VerifiedName
+	business    *types.BusinessProfile
+	pictureErr  error
+	downloadErr error
+	onInfo      func()
+	onPicture   func(ctx context.Context, params *whatsmeow.GetProfilePictureParams) error
 	// collections is what AppStateSnapshot reads, and patches what SendAppState received.
 	collections   map[appstate.WAPatchName][]appstate.Mutation
 	collectionErr error
@@ -728,13 +742,45 @@ func (f *fakeClient) GetQRChannel(context.Context) (<-chan whatsmeow.QRChannelIt
 
 func (f *fakeClient) GetUserInfo(_ context.Context, jids []types.JID) (map[types.JID]types.UserInfo, error) {
 	f.record(f.name + ":userinfo")
+	if f.onInfo != nil {
+		f.onInfo()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := map[types.JID]types.UserInfo{}
 	for _, j := range jids {
-		out[j] = types.UserInfo{Status: f.about, PictureID: f.pictureID}
+		out[j] = types.UserInfo{Status: f.about, PictureID: f.pictureID, VerifiedName: f.verified}
 	}
-	return out, nil
+	return out, f.infoErr
+}
+
+func (f *fakeClient) GetBusinessProfile(_ context.Context, jid types.JID) (*types.BusinessProfile, error) {
+	f.record(f.name + ":business:" + jid.String())
+	if f.business == nil {
+		return nil, errors.New("missing jid in business profile")
+	}
+	return f.business, nil
+}
+
+func (f *fakeClient) GetProfilePictureInfo(ctx context.Context, jid types.JID, params *whatsmeow.GetProfilePictureParams) (*types.ProfilePictureInfo, error) {
+	f.record(f.name + ":picture:" + jid.String() + ":" + params.ExistingID)
+	if f.onPicture != nil {
+		if err := f.onPicture(ctx, params); err != nil {
+			return nil, err
+		}
+	}
+	if f.pictureErr != nil {
+		return nil, f.pictureErr
+	}
+	if f.pictureID == params.ExistingID {
+		return nil, nil
+	}
+	return &types.ProfilePictureInfo{ID: f.pictureID, URL: "photo of " + f.pictureID}, nil
+}
+
+func (f *fakeClient) DownloadPhoto(_ context.Context, url string) ([]byte, error) {
+	f.record(f.name + ":download:" + url)
+	return []byte(url), f.downloadErr
 }
 
 func (f *fakeClient) SetAbout(_ context.Context, text string) error {

@@ -20,6 +20,7 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
@@ -69,6 +70,7 @@ type Store interface {
 	ChatTimer(chatJID, other string) (seconds uint32, setAt int64, err error)
 	OldestMessage(chatJID string) (*domain.StoredMessage, error)
 	HasChat(jids ...string) (bool, error)
+	KnowsContact(jids ...string) (bool, error)
 	SaveLabel(l domain.Label, deleted bool) error
 	SaveChatMarks(marks ...domain.ChatMark) error
 	SaveSentMarks(sentAt int64, marks ...domain.ChatMark) error
@@ -130,6 +132,7 @@ type Conn struct {
 	appStateSyncMu   sync.Mutex
 	appStateSend     chan struct{}
 	appStateRetries  []time.Duration
+	photoReads       singleflight.Group
 	mu               sync.Mutex
 	client           waClient
 	factory          clientFactory

@@ -314,6 +314,11 @@ func (f goldenWA) FetchHistory(context.Context, string, int) (domain.HistoryFetc
 	return domain.HistoryFetch{}, nil
 }
 
+func (f goldenWA) ContactProfile(context.Context, string) (domain.ContactProfile, error) {
+	f.r.t.Error("the golden calls never read a contact profile")
+	return domain.ContactProfile{}, nil
+}
+
 func (f goldenWA) OrganizeChat(context.Context, string, domain.ChatAction, *time.Time) (string, error) {
 	f.r.t.Error("the golden calls never organize a chat")
 	return "", nil

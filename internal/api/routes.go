@@ -46,6 +46,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/chats", s.listChats)
 	handle("GET", "/contacts/resolve", s.resolveContact)
 	handle("POST", "/contacts/alias", s.setAlias)
+	handle("GET", "/contacts/:jid/profile", s.contactProfile)
 	handle("GET", "/groups/:jid/participants", s.groupParticipants)
 	handle("GET", "/messages", s.listMessages)
 	handle("GET", "/search", s.search)
@@ -276,6 +277,10 @@ func (s *Server) recordChange(r *http.Request, action domain.AuditAction, jid st
 	}); err != nil {
 		s.deps.Log.ErrorContext(r.Context(), "failed to record audit event", "err", err)
 	}
+}
+
+func (s *Server) contactProfile(_ http.ResponseWriter, r *http.Request) (any, error) {
+	return s.deps.WhatsApp.ContactProfile(r.Context(), r.PathValue("jid"))
 }
 
 // groupParticipants syncs the members first (refresh=true forces a WhatsApp query),

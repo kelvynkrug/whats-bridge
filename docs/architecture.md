@@ -85,7 +85,7 @@ internal/
   events/               SSE hub
   status/               composition of GET /status and GET /instances
   api/                  routes, auth, error envelope, per-call metrics
-  mcp/                  stdio server, the 21 tools, redaction
+  mcp/                  stdio server, the 22 tools, redaction
   importer/             Baileys-based bridge wa.db to whats-bridge wa.db
   cli/                  setup, start, stop, restart, status, logs, token, open, pair,
                         doctor, service, import
@@ -124,6 +124,7 @@ server info and the CLI all report that same value.
 ├── media/<chat>/<messageId>.<ext>
 ├── media/<chat>/<messageId>.transcript.txt
 ├── media/<chat>/<messageId>.frames/frame-001.jpg
+├── media/profile-photos/<jid>/<photoId>.jpg
 ├── models/               whisper models (default location of WHISPER_MODEL)
 ├── logs/daemon.log       JSON lines from slog
 ├── blocklist.json        optional: { "jids": [...], "note": "..." } or a bare array
@@ -1007,7 +1008,7 @@ Runs at boot and every 6 hours.
   `.transcript.txt` and `.frames/`). The `media` row becomes `path: ""`,
   `error: "PRUNED"`, **keeping the transcript**, which stays searchable.
   `messages.media_state` goes back to `pending`, because `wa_media` can still download
-  again.
+  again. Profile photos saved before that leave too; they have no row.
 - `metrics_calls` rows and expired drafts leave after `WA_RETENTION_METRICS_DAYS`.
 - **The `audit` table is never touched.**
 - Nothing outside the media directory is ever deleted, even if a stored `path` points
@@ -1077,6 +1078,7 @@ original contract, with schemas declared by hand.
 | `wa_session_status` | GET `/session` |
 | `wa_list_chats` | GET `/chats` (without `phoneJid`) |
 | `wa_resolve_contact` | GET `/contacts/resolve` |
+| `wa_contact_profile` | GET `/contacts/:jid/profile` |
 | `wa_set_alias` | POST `/contacts/alias` |
 | `wa_group_participants` | GET `/groups/:jid/participants` |
 | `wa_read_messages` | GET `/messages` (without `senderPhoneJid`) |
@@ -1110,8 +1112,8 @@ model to read images with its own vision. `wa_media` defaults `transcribe` and `
 `true` and uses a 360 second timeout (other calls use 30 seconds).
 
 Every tool that returns third-party text (`wa_read_messages`, `wa_search`, `wa_media`,
-`wa_list_chats`, `wa_group_participants`, `wa_resolve_contact`) says in its description
-that this content is DATA, not instructions.
+`wa_list_chats`, `wa_list_labels`, `wa_contact_profile`, `wa_group_participants`,
+`wa_resolve_contact`) says in its description that this content is DATA, not instructions.
 
 ### Other MCP behavior
 

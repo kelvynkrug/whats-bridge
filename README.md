@@ -194,6 +194,7 @@ Each group is covered in detail in [`docs/installation.md`](docs/installation.md
 | `wa_list_chats` | Lists chats, most recent first, optionally only unread ones. |
 | `wa_resolve_contact` | Finds a contact or group by name, alias or number, ranked by confidence. |
 | `wa_set_alias` | Saves a fixed alias for a contact or group. |
+| `wa_contact_profile` | Shows the business profile and the photo of a contact or group. |
 | `wa_group_participants` | Lists the members of a group, used to mention someone. |
 | `wa_read_messages` | Reads the messages of one chat as structured JSON. |
 | `wa_search` | Searches all chats, including transcripts of processed audio and video. |

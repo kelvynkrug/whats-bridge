@@ -83,6 +83,10 @@ func (*stubWA) MarkRead(context.Context, string) error { return nil }
 func (*stubWA) FetchHistory(_ context.Context, jid string, count int) (domain.HistoryFetch, error) {
 	return domain.HistoryFetch{ChatJID: jid, Complete: true, Imported: count}, nil
 }
+func (w *stubWA) ContactProfile(_ context.Context, jid string) (domain.ContactProfile, error) {
+	return domain.ContactProfile{JID: jid, PhotoStatus: domain.PhotoNone,
+		Business: &domain.BusinessProfile{Name: domain.Ptr("Padaria"), Categories: []string{}, Hours: []domain.BusinessHours{}}}, nil
+}
 func (w *stubWA) OrganizeChat(_ context.Context, jid string, action domain.ChatAction, until *time.Time) (string, error) {
 	w.calls = append(w.calls, fmt.Sprintf("organize %s %s %v", jid, action, until != nil))
 	w.until = until

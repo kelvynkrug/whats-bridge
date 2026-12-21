@@ -59,6 +59,14 @@ func TestLabelRoutes(t *testing.T) {
 	}
 }
 
+func TestContactProfileRoute(t *testing.T) {
+	s := newTestServer(t, nil)
+	want := `{"jid":"1@lid","business":{"name":"Padaria","address":null,"email":null,"categories":[],"timezone":null,"hours":[]},"photoStatus":"none","photoPath":null}`
+	if rec := call(t, s, "GET", "/contacts/1%40lid/profile", ""); rec.Code != 200 || rec.Body.String() != want {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestOrganizeRoute(t *testing.T) {
 	wa, aud := &stubWA{}, &recordingAudit{}
 	now := time.UnixMilli(1000)

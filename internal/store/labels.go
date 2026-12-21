@@ -167,6 +167,20 @@ func (s *Store) HasChat(jids ...string) (bool, error) {
 	return false, nil
 }
 
+// KnowsContact reports whether there is a chat or a contact under any of the addresses. An
+// alias alone does not count, because anyone with the API can set one for any number.
+func (s *Store) KnowsContact(jids ...string) (bool, error) {
+	known, err := s.HasChat(jids...)
+	for _, jid := range jids {
+		if err != nil || known {
+			break
+		}
+		err = s.r.QueryRow(`SELECT EXISTS (SELECT 1 FROM contacts WHERE jid = ?
+           AND COALESCE(push_name, saved_name, phone_jid, last_inbound_at, last_outbound_at) IS NOT NULL)`, jid).Scan(&known)
+	}
+	return known, err
+}
+
 // marksByChat returns every stored setting under both known addresses of its chat, oldest
 // first.
 func (s *Store) marksByChat() (map[string][]domain.ChatMark, error) {
