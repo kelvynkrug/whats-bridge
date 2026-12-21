@@ -13,7 +13,10 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/phone"
 )
 
-const autoSynopsis = "auto on|off|status [-chat <jid>] | auto pause -chat <jid> [-minutes N] | auto resume -chat <jid>"
+const autoSynopsis = "auto on|off|status [-chat <jid>] | auto pause -chat <jid> [-minutes N] | auto resume -chat <jid> | auto create-labels"
+
+// createLabelsTimeout is longer than the daemon waits for WhatsApp.
+const createLabelsTimeout = 30 * time.Second
 
 // autoStatusResponse is GET /auto.
 type autoStatusResponse struct {
@@ -44,7 +47,7 @@ func (a *app) cmdAuto(args []string) error {
 		minutes = fs.Int("minutes", 0, "how long to pause it; 0 pauses until 'auto resume'")
 	case "resume":
 		chat = fs.String("chat", "", "the chat to resume (a JID)")
-	case "on", "off":
+	case "on", "off", "create-labels":
 	default:
 		fs.Usage()
 		return usageError{msg: "unknown subcommand: auto " + sub}
@@ -76,6 +79,19 @@ func (a *app) cmdAuto(args []string) error {
 
 	const timeout = 10 * time.Second
 	switch sub {
+	case "create-labels":
+		var out struct {
+			Created []string `json:"created"`
+		}
+		if err := c.doJSON(ctx, http.MethodPost, "/auto/stages/labels", createLabelsTimeout, nil, &out); err != nil {
+			return autoError(err)
+		}
+		if len(out.Created) == 0 {
+			a.ok("every stage already has its label on the account")
+			return nil
+		}
+		a.ok("labels created: %s", strings.Join(out.Created, ", "))
+		return nil
 	case "on", "off":
 		path := "/auto/resume"
 		if sub == "off" {
@@ -181,7 +197,7 @@ func (a *app) printStages(stages []domain.AutoReplyStage, synced bool) {
 	if !synced {
 		a.warn("the labels of the account were not read from WhatsApp yet")
 	} else if len(missing) > 0 {
-		a.warn("no label on the account for: %s; create them on the phone", strings.Join(missing, ", "))
+		a.warn("no label on the account for: %s; create them on the phone or with 'whats-bridge auto create-labels'", strings.Join(missing, ", "))
 	}
 }
 

@@ -171,3 +171,44 @@ func TestCheckStages(t *testing.T) {
 	step("every stage has its label")
 	step("")
 }
+
+func TestCreateStageLabels(t *testing.T) {
+	ctx := context.Background()
+	e := newStageEnv(t, nil)
+	asked := func() (names string) {
+		e.conn.set(func(f *fakeConn) { names = strings.Join(f.createdLabels, ",") })
+		return names
+	}
+	if got, err := e.auto.CreateStageLabels(ctx, "cli"); err != nil || got == nil || len(got) != 0 || asked() != "" {
+		t.Fatalf("nothing is missing: %v %v, asked %q", got, err, asked())
+	}
+	if len(e.audits(domain.AuditAutoReplyLabels)) != 0 {
+		t.Fatal("audited without creating anything")
+	}
+
+	e.syncLabels(domain.Label{ID: "1", Name: "NOVO"}, domain.Label{ID: "9", Name: "VIP"})
+	e.conn.set(func(f *fakeConn) { f.labelErr = errors.New("refused") })
+	if got, err := e.auto.CreateStageLabels(ctx, "cli"); err == nil || len(got) != 0 {
+		t.Fatalf("a refusal of WhatsApp was hidden: %v", got)
+	}
+	e.conn.set(func(f *fakeConn) { f.labelErr = nil })
+	got, err := e.auto.CreateStageLabels(ctx, "cli")
+	if err != nil || strings.Join(got, ",") != "Proposta,Fechado" || asked() != "Proposta,Fechado" {
+		t.Fatalf("%v %v, asked %q", got, err, asked())
+	}
+	if events := e.audits(domain.AuditAutoReplyLabels); len(events) != 1 || events[0].Agent != "cli" {
+		t.Fatalf("audit %+v", events)
+	}
+
+	if err := e.store.ForgetAppState(store.LabelsCollection); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.auto.CreateStageLabels(ctx, "cli")
+	wantCode(t, err, "LABELS_NOT_SYNCED")
+	none := newStageEnv(t, func(c *config.AutoReply) { c.Stages = nil })
+	_, err = none.auto.CreateStageLabels(ctx, "cli")
+	wantCode(t, err, "AUTOREPLY_STAGES_NOT_SET")
+	off := newStageEnv(t, func(c *config.AutoReply) { c.Enabled = false })
+	_, err = off.auto.CreateStageLabels(ctx, "cli")
+	wantCode(t, err, "AUTOREPLY_DISABLED")
+}

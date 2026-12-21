@@ -101,7 +101,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
 | `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown chat or contact (labels, organize, profile), unknown `sendId`, or unknown route |
 | `LABEL_NOT_FOUND` | 404 | `/chats/:jid/labels` | the account has no label with that name (`detail.missing`). Labels are created on the phone |
-| `LABELS_NOT_SYNCED` | 409 | `/chats/:jid/labels` | the labels of the account were not read from WhatsApp yet |
+| `LABELS_NOT_SYNCED` | 409 | `/chats/:jid/labels`, `/auto/stages/labels` | the labels of the account were not read from WhatsApp yet |
 | `NOT_ON_WHATSAPP` | 404 | `/send/draft` | the number was never contacted and WhatsApp says it has no account |
 | `HISTORY_NO_MESSAGES` | 404 | `/chats/:jid/history` | the daemon has no message of the chat to start from |
 | `DRAFT_NOT_FOUND` | 404 | confirms, discards | token unknown, already used, discarded or expired; or dashboard draft id unknown |
@@ -191,6 +191,7 @@ problem is in `MediaArtifact.error`:
 | POST | `/auto/reply` | `{ chatJid, text, replyToMessageId? }` | `{ sendId, etaMs }` (autoreply token only) |
 | POST | `/auto/follow-up` | `{ chatJid, text }` | `{ sendId, etaMs }` (autoreply token only) |
 | POST | `/auto/stage` | `{ chatJid, stage }` | `{ chatJid, stage, removed, changed }` (autoreply token only) |
+| POST | `/auto/stages/labels` | | `{ created }` |
 | GET | `/auto` | `?chat=<jid>` | `AutoReplyStatus` with `chat` |
 | POST | `/auto/pause` | | `AutoReplyStatus` |
 | POST | `/auto/resume` | | `AutoReplyStatus` |
@@ -1089,6 +1090,19 @@ as a reply is with `AUTOREPLY_DISABLED`, `AUTOREPLY_PAUSED`, `AUTOREPLY_NOT_DIRE
 | `AUTOREPLY_STAGE_LABEL_MISSING` | 409 | the account has no label with that name, or the labels were not read yet (`detail.synced: false`) |
 | `AUTOREPLY_NEW_CONTACT` | 409 | the person never wrote in this chat |
 
+### POST /auto/stages/labels
+
+Creates on the account the labels of `WA_AUTOREPLY_STAGES` that do not exist yet
+([ADR 0017](adr/0017-create-the-labels-of-the-stages-from-the-command-line.md)). It takes the
+API token and no body: `whats-bridge auto create-labels` is what calls it.
+
+```json
+{ "created": ["Novo", "Proposta"] }
+```
+
+`created` is `[]` when every stage already has its label. It is refused with
+`AUTOREPLY_DISABLED`, `AUTOREPLY_STAGES_NOT_SET` or `LABELS_NOT_SYNCED`.
+
 ### GET /auto
 
 The state of the mode, with the API token. `?chat=<jid>` adds the state of that chat.
@@ -1246,6 +1260,7 @@ chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
 | `autoreply.sent` | a reply or a follow-up was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, `owner: true` for a message to the owner's chat, and `consultFor` for a consultation, and `ownerApproval: true` with `ownerApprovalMessageId` for a reply the owner released, `kind: "followup"` for a follow-up |
 | `autoreply.refused` | a reply, a follow-up or a stage was refused | `code`, `scope` for `RATE_LIMITED`, `reason` when the refusal has one, `kind: "followup"` for a follow-up, `kind: "stage"` for a stage |
 | `autoreply.stage` | a chat changed stage | `stage`, `removed` |
+| `autoreply.labels_created` | the labels of stages were created on the account | `labels` |
 | `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
 | `autoreply.resumed` | the mode or a chat was resumed | `scope` |
 | `autoreply.takeover` | a human started answering a chat | `messageId`, `source` (`whatsapp` for the phone or another device, `gate` for the dashboard or an agent), `agent`, `pausedUntil` |

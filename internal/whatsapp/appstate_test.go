@@ -329,6 +329,75 @@ func TestLabelChat(t *testing.T) {
 	}
 }
 
+func TestCreateLabels(t *testing.T) {
+	h := newHarness(t, 0)
+	ctx := context.Background()
+	told := 0
+	h.c.OnLabels(func() { told++ })
+	sent := func() (out []string) {
+		h.client.mu.Lock()
+		defer h.client.mu.Unlock()
+		for _, p := range h.client.patches {
+			for _, m := range p.Mutations {
+				act := m.Value.GetLabelEditAction()
+				out = append(out, fmt.Sprintf("%s %s %s %v", p.Type, strings.Join(m.Index, ","), act.GetName(), act.GetDeleted()))
+			}
+		}
+		h.client.patches = nil
+		return out
+	}
+	names := func(labels []domain.Label) (out []string) {
+		for _, l := range labels {
+			out = append(out, l.ID+" "+l.Name)
+		}
+		return out
+	}
+
+	created, err := h.c.CreateLabels(ctx, []string{"Novo", "Com o Kelvyn"})
+	if err != nil || strings.Join(names(created), "|") != "100 Novo|101 Com o Kelvyn" {
+		t.Fatalf("created %v %v", created, err)
+	}
+	if got := strings.Join(sent(), "|"); got != "regular label_edit,100 Novo false|regular label_edit,101 Com o Kelvyn false" {
+		t.Fatalf("sent %q", got)
+	}
+	if h.store.labels["100"] != "Novo" || told != 1 {
+		t.Fatalf("labels %v, told %d", h.store.labels, told)
+	}
+
+	// The ids of a deleted label, of a list of WhatsApp and of a label only seen on a chat
+	// are taken, and a label the daemon had not heard of is used instead of a second one.
+	list := mutation(appstate.BuildLabelEdit("140", "Unread", 0, false))
+	list.Action.LabelEditAction.Type = waSyncAction.LabelEditAction_UNREAD.Enum()
+	h.client.collections = map[appstate.WAPatchName][]appstate.Mutation{appstate.WAPatchRegular: {
+		mutation(appstate.BuildLabelEdit("5", "novo", 1, false)),
+		mutation(appstate.BuildLabelEdit("120", "Velho", 1, true)),
+		list,
+		mutation(appstate.BuildLabelChat(jid(anaLID), "150", true)),
+	}}
+	created, err = h.c.CreateLabels(ctx, []string{"Novo", "Velho", "Unread"})
+	if err != nil || strings.Join(names(created), "|") != "151 Velho|152 Unread" {
+		t.Fatalf("created %v %v", created, err)
+	}
+	sent()
+	if h.store.labels["5"] != "novo" {
+		t.Fatalf("the label found on WhatsApp was not stored: %v", h.store.labels)
+	}
+
+	if created, err = h.c.CreateLabels(ctx, []string{"NOVO"}); err != nil || len(created) != 0 || len(sent()) != 0 {
+		t.Fatalf("an existing label was created again: %v %v", created, err)
+	}
+
+	h.client.patchErr = errors.New("refused")
+	if created, err = h.c.CreateLabels(ctx, []string{"Outra"}); err == nil || len(created) != 0 || h.store.labels["151"] != "Velho" || len(h.store.labels) != 5 {
+		t.Fatalf("a refused label was mirrored: %v %v %v", created, err, h.store.labels)
+	}
+	h.client.patchErr = nil
+	h.client.collectionErr = errors.New("no answer")
+	if _, err = h.c.CreateLabels(ctx, []string{"Outra"}); err == nil || len(sent()) != 0 {
+		t.Fatalf("created without knowing the ids in use: %v", err)
+	}
+}
+
 func TestOrganizeChat(t *testing.T) {
 	h := newHarness(t, 0)
 	ctx := context.Background()

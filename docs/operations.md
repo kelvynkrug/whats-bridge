@@ -23,7 +23,7 @@ them.
 | `whats-bridge status` | process, port and WhatsApp session state |
 | `whats-bridge logs` | follows the daemon log |
 | `whats-bridge token` | prints the API token (`-copy` copies it to the clipboard instead) |
-| `whats-bridge auto on\|off\|status` | resumes, pauses or shows the [autoreply mode](#autoreply-mode); `auto pause -chat <jid>` and `auto resume -chat <jid>` act on one chat |
+| `whats-bridge auto on\|off\|status` | resumes, pauses or shows the [autoreply mode](#autoreply-mode); `auto pause -chat <jid>` and `auto resume -chat <jid>` act on one chat; `auto create-labels` creates the labels of the [stages](#autoreply-mode) that are missing |
 | `whats-bridge open` | opens the dashboard, already authenticated |
 | `whats-bridge pair` | shows a QR code to link the device; on a linked account it asks first, because relinking unlinks the current device (`-yes` skips the question) |
 | `whats-bridge doctor` | full health check of the installation |
@@ -296,9 +296,11 @@ account restricted: keep the limits low.
 
 **Stages.** With `WA_AUTOREPLY_STAGES=Novo,Proposta,Fechado`, the program can mark where each
 conversation is with one of those labels, through `POST /auto/stage`
-([ADR 0016](adr/0016-organize-chats-and-label-their-stage.md)). Create the labels on the phone
-first, with the same names (case does not matter): the daemon never creates one, and logs a
-warning with the ones it did not find. `whats-bridge auto status` shows them too. A chat has
+([ADR 0016](adr/0016-organize-chats-and-label-their-stage.md)). The daemon logs a warning with
+the labels it did not find, and `whats-bridge auto status` shows them too: run
+`whats-bridge auto create-labels` to create them
+([ADR 0017](adr/0017-create-the-labels-of-the-stages-from-the-command-line.md)), or do it on
+the phone with the same names (case does not matter). The program cannot create one. A chat has
 one stage at a time, and your other labels are never touched. The program cannot change the
 stage of a chat that is paused or that you took over.
 
@@ -313,6 +315,7 @@ yours. `whats-bridge auto status -chat <jid>` shows whether a chat is taken over
 whats-bridge auto off                                   # pause the whole mode; survives restarts
 whats-bridge auto on                                    # resume it
 whats-bridge auto status                                # state, limits and counters
+whats-bridge auto create-labels                         # create the labels the stages miss
 whats-bridge auto pause -chat 5511999998888@s.whatsapp.net -minutes 60
 whats-bridge auto resume -chat 5511999998888@s.whatsapp.net
 ```
@@ -351,7 +354,7 @@ Refusals by the mode's rules do not count. Check the session (`whats-bridge stat
 log, then run `whats-bridge auto on`.
 
 **Watching it.** Every reply and refusal is in the audit (`GET /metrics/audit`):
-`autoreply.sent`, `autoreply.stage`, `autoreply.refused` with the code, `autoreply.paused`,
+`autoreply.sent`, `autoreply.stage`, `autoreply.labels_created`, `autoreply.refused` with the code, `autoreply.paused`,
 `autoreply.resumed` and `autoreply.takeover`. The calls show up in the metrics under the agent `autoreply`. The
 text of a reply is never logged.
 
