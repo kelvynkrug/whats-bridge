@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ var autoReplyVars = []string{
 	"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES", "WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS",
 	"WA_AUTOREPLY_FOLLOWUP_ENABLED", "WA_AUTOREPLY_FOLLOWUP_PER_DAY",
 	"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS", "WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS",
-	"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED",
+	"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED", "WA_AUTOREPLY_STAGES",
 }
 
 func TestAutoReplyDefaultsOff(t *testing.T) {
@@ -32,11 +33,24 @@ func TestAutoReplyDefaultsOff(t *testing.T) {
 		OwnerPerHour: 20, ApprovalWindow: 30 * time.Minute, ApprovalConversation: 24 * time.Hour,
 		FollowUp: FollowUp{PerDay: 20, ChatInterval: 72 * time.Hour, InboundWindow: 30 * 24 * time.Hour, MaxUnanswered: 2},
 	}
-	if a != want {
+	if !reflect.DeepEqual(a, want) {
 		t.Fatalf("got %+v\nwant %+v", a, want)
 	}
 	if _, err := os.Stat(a.TokenPath); !os.IsNotExist(err) {
 		t.Fatalf("a disabled mode created its token: %v", err)
+	}
+}
+
+func TestAutoReplyStages(t *testing.T) {
+	isolateEnv(t, autoReplyVars...)
+	t.Setenv("WA_AUTOREPLY_ENABLED", "true")
+	t.Setenv("WA_AUTOREPLY_STAGES", " Novo ,Em   negociação,, Fechado,")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.AutoReply.Stages, "|"); got != "Novo|Em negociação|Fechado" {
+		t.Fatalf("stages %q", got)
 	}
 }
 
@@ -96,6 +110,7 @@ func TestAutoReplyRejectsInvalidValues(t *testing.T) {
 		"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS": "0",
 		"WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS":        "x",
 		"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED":      "0",
+		"WA_AUTOREPLY_STAGES":                       "Novo, Proposta,novo",
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {

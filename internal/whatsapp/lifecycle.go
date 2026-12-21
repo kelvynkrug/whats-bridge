@@ -287,10 +287,14 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 		if e.Name == appstate.WAPatchCriticalUnblockLow {
 			go c.syncContactNames(cl)
 		}
+		go c.resyncAppState(cl, e.Name)
+	case *events.AppState:
+		c.onAppState(e.Index, e.SyncActionValue)
 	case *events.Connected:
 		c.onConnected(cl)
 	case *events.PairSuccess:
 		c.log.Info("device paired", "platform", e.Platform)
+		c.forgetAppState()
 	case *events.Disconnected:
 		c.log.Info("WhatsApp connection closed")
 		c.setClosed("connection closed")
@@ -351,6 +355,7 @@ func (c *Conn) onConnected(cl waClient) {
 	}()
 	go c.MarkOffline(c.bg)
 	go c.refreshReachout(cl)
+	go c.syncMissingAppState(cl, 0)
 }
 
 // onLoggedOut handles a logout from the phone or from WhatsApp. whatsmeow already deleted

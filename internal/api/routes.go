@@ -68,12 +68,16 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("POST", "/send/cancel", s.cancelSend)
 	handle("POST", "/chats/:jid/read", s.markRead)
 	handle("POST", "/chats/:jid/history", s.fetchHistory)
+	handle("GET", "/labels", s.labels)
+	handle("POST", "/chats/:jid/labels", s.labelChat)
+	handle("POST", "/chats/:jid/organize", s.organizeChat)
 	handle("POST", "/messages/:id/react", s.react)
 	handle("GET", "/metrics/summary", s.metricsSummary)
 	handle("GET", "/metrics/calls", s.metricsCalls)
 	handle("GET", "/metrics/audit", s.metricsAudit)
 	handle("POST", autoReplyPath, s.autoReply)
 	handle("POST", followUpPath, s.autoFollowUp)
+	handle("POST", stagePath, s.autoStage)
 	handle("GET", "/auto", s.autoStatus)
 	handle("POST", "/auto/pause", s.autoSwitch(true))
 	handle("POST", "/auto/resume", s.autoSwitch(false))
@@ -255,18 +259,23 @@ func (s *Server) setAlias(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if err := s.deps.Store.SetAlias(alias, jid); err != nil {
 		return nil, err
 	}
+	s.recordChange(r, domain.AuditAliasSet, jid, map[string]any{"alias": alias})
+	return map[string]bool{"ok": true}, nil
+}
+
+// recordChange leaves an audit event of a change that does not go through the gate.
+func (s *Server) recordChange(r *http.Request, action domain.AuditAction, jid string, detail map[string]any) {
 	if err := s.deps.Audit.Record(domain.AuditEvent{
 		TS:      s.deps.Now().UnixMilli(),
 		TraceID: logx.TraceID(r.Context()),
 		Agent:   s.agent(r),
-		Action:  domain.AuditAliasSet,
+		Action:  action,
 		ChatJID: &jid,
 		Outcome: domain.CallOK,
-		Detail:  map[string]any{"alias": alias},
+		Detail:  detail,
 	}); err != nil {
 		s.deps.Log.ErrorContext(r.Context(), "failed to record audit event", "err", err)
 	}
-	return map[string]bool{"ok": true}, nil
 }
 
 // groupParticipants syncs the members first (refresh=true forces a WhatsApp query),

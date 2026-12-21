@@ -85,7 +85,7 @@ internal/
   events/               SSE hub
   status/               composition of GET /status and GET /instances
   api/                  routes, auth, error envelope, per-call metrics
-  mcp/                  stdio server, the 18 tools, redaction
+  mcp/                  stdio server, the 21 tools, redaction
   importer/             Baileys-based bridge wa.db to whats-bridge wa.db
   cli/                  setup, start, stop, restart, status, logs, token, open, pair,
                         doctor, service, import
@@ -214,6 +214,7 @@ earlier bridge ([ADR 0009](adr/0009-run-side-by-side-with-the-earlier-bridge.md)
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this window |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | a follow-up needs a message from the person in this window |
 | `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups delivered to a chat since the person last wrote, at most |
+| `WA_AUTOREPLY_STAGES` | empty | labels that `POST /auto/stage` may put on a chat, separated by commas ([ADR 0016](adr/0016-organize-chats-and-label-their-stage.md)) |
 | `WA_HISTORY_DAYS` | `7` | days of history requested at pairing (`0` disables) |
 | `WA_DEVICE_NAME` | `whats-bridge` | name under "Linked devices" on the phone (up to 40 characters); applies to the next pairing only |
 | `WA_MEDIA_CONCURRENCY` | `10` | media items processed at the same time (each whisper run loads the model) |
@@ -234,8 +235,9 @@ the JSON the API produces. Three rules apply to every one of them:
   `mentionsPreview`, `matches`, `participants`...).
 - `editedAt` and `deletedAt` are always present on a message, `null` when not applicable.
 - No contract field uses `omitempty`. A field that can be absent in meaning is `null`. The
-  exceptions are the fields that only `GET /messages` fills: `senderPhoneJid`,
-  `deliveredAt` and `readAt`.
+  exceptions are the fields that only `GET /messages` fills (`senderPhoneJid`,
+  `deliveredAt` and `readAt`) and the ones that only `GET /chats` fills (`archived`,
+  `pinned`, `muted`, `mutedUntil` and `labels`).
 
 Timestamps are epoch milliseconds. JIDs are WhatsApp addresses: `<digits>@s.whatsapp.net`
 for phone numbers, `<id>@lid` for opaque LID identities, `<id>@g.us` for groups.
@@ -274,7 +276,12 @@ for phone numbers, `<id>@lid` for opaque LID identities, `<id>@g.us` for groups.
   "isGroup": false,
   "lastMessageAt": 1765400000000,
   "unreadCount": 1,
-  "phoneJid": "5511999998888@s.whatsapp.net" // GET /chats only, see http-api.md
+  "phoneJid": "5511999998888@s.whatsapp.net", // GET /chats only, see http-api.md
+  "archived": true,                  // GET /chats only, like the ones below; absent when false
+  "pinned": true,
+  "muted": true,
+  "mutedUntil": 1765430000000,       // absent when muted for good
+  "labels": ["Proposta"]             // names; absent when there is none
 }
 ```
 
@@ -543,7 +550,7 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 11. Column order and names match the original schema,
+This is the schema after migration 12. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql
@@ -557,6 +564,19 @@ CREATE TABLE IF NOT EXISTS message_receipts (
   message_id TEXT PRIMARY KEY, delivered_at INTEGER, read_at INTEGER);
 CREATE TABLE IF NOT EXISTS chat_timers (
   chat_jid TEXT PRIMARY KEY, seconds INTEGER NOT NULL, set_at INTEGER NOT NULL);
+
+-- migration 12: the mirror of the WhatsApp app state (ADR 0016). kind is archived, pinned,
+-- muted or label; value is 1 or 0, and for muted when it ends (-1 for good). set_at is when
+-- the owner did it and updated_at when the daemon stored it
+CREATE TABLE IF NOT EXISTS labels (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_marks (
+  chat_jid TEXT NOT NULL, kind TEXT NOT NULL, label_id TEXT NOT NULL DEFAULT '',
+  value INTEGER NOT NULL, set_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_jid, kind, label_id));
+CREATE TABLE IF NOT EXISTS app_state_syncs (      -- collections already read in full
+  name TEXT PRIMARY KEY, synced_at INTEGER NOT NULL);
 
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, sender_jid TEXT, sender_name TEXT,
@@ -855,8 +875,8 @@ The gate reports sent messages and finished sends to an `Observer` (the mode), a
 WhatsApp layer reports messages from the phone through `OnMessage`; both only add the
 `autoreply.takeover` audit event and the log line. A finished send that failed feeds the
 automatic pause (5 attempts and more than 20% failed in 10 minutes). The HTTP layer accepts
-the mode's token only on `/auto/reply` and nowhere else, compared in constant time, and
-records an API token call that claims `X-WA-Agent: autoreply` as `unknown`.
+the mode's token only on `/auto/reply`, `/auto/follow-up` and `/auto/stage`, compared in
+constant time, and records an API token call that claims `X-WA-Agent: autoreply` as `unknown`.
 
 A reply can wait in the queue for its turn. `runSend` asks the observer
 (`AllowAutoSend`) before the first bubble of an autoreply send, and also before the
@@ -1069,6 +1089,9 @@ original contract, with schemas declared by hand.
 | `wa_cancel` | POST `/send/cancel` (with `send_id`) or `/send/discard` (with `confirm_token`) |
 | `wa_mark_read` | POST `/chats/:jid/read` |
 | `wa_fetch_history` | POST `/chats/:jid/history` ([ADR 0015](adr/0015-ask-the-phone-for-what-the-daemon-lacks.md)) |
+| `wa_organize_chat` | POST `/chats/:jid/organize` ([ADR 0016](adr/0016-organize-chats-and-label-their-stage.md)) |
+| `wa_list_labels` | GET `/labels` |
+| `wa_label_chat` | POST `/chats/:jid/labels` |
 | `wa_react` | POST `/messages/:id/react` |
 | `wa_set_profile` | POST `/profile/draft` or `/profile/confirm` ([ADR 0012](adr/0012-change-the-profile-behind-the-gate.md)) |
 | `wa_usage` | GET `/metrics/summary` |
@@ -1139,7 +1162,8 @@ The Baileys `auth/` directory is never read: the new daemon pairs as a new devic
   edit, delete, alias change and pairing leaves an `audit` row. Actions:
   `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`, `send.cancelled`,
   `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
-  `media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`.
+  `media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`,
+  `chat.organized`, `chat.labeled` and the `autoreply.*` ones.
 
 ## Security rule for the whole project
 

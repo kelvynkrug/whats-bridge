@@ -154,6 +154,7 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this time |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | only follows up someone who wrote in this time |
 | `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups in a row to a chat while the person does not write back |
+| `WA_AUTOREPLY_STAGES` | empty | labels, separated by commas, that the program may put on a chat through `POST /auto/stage` to mark its stage; create them on the phone first |
 
 **Retention**
 
@@ -204,6 +205,9 @@ Each group is covered in detail in [`docs/installation.md`](docs/installation.md
 | `wa_cancel` | Aborts a send in progress or discards a pending draft. |
 | `wa_mark_read` | Marks a chat as read. |
 | `wa_fetch_history` | Asks the phone for older messages of a chat. |
+| `wa_organize_chat` | Archives, pins or mutes a chat, or undoes it. |
+| `wa_list_labels` | Lists the labels of the account. |
+| `wa_label_chat` | Puts labels on a chat and takes others off. |
 | `wa_react` | Reacts to a message with an emoji. |
 | `wa_set_profile` | Changes your profile name, about text or photo, two steps. |
 | `wa_usage` | Returns usage metrics: calls, sends and errors. |

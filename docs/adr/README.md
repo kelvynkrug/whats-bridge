@@ -22,6 +22,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0013](0013-autoreply-mode-for-a-trusted-executor.md) | Autoreply mode for a trusted executor | Accepted |
 | [0014](0014-follow-up-messages-in-the-autoreply-mode.md) | Follow-up messages in the autoreply mode | Accepted |
 | [0015](0015-ask-the-phone-for-what-the-daemon-lacks.md) | Ask the phone for what the daemon lacks | Accepted |
+| [0016](0016-organize-chats-and-label-their-stage.md) | Organize chats and label their stage | Accepted |
 
 ## Adding a record
 

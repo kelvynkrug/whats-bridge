@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kelvynkrug/whats-bridge/internal/domain"
 )
 
 // Defaults that differ from the earlier Node.js bridge so both can run side by side.
@@ -109,6 +111,9 @@ type AutoReply struct {
 	// FollowUp is the follow-up message (ADR 0014): a message that starts again a
 	// conversation the person left without an answer. Off unless FollowUp.Enabled.
 	FollowUp FollowUp
+	// Stages are the labels POST /auto/stage may put on a chat, one at a time (ADR 0016).
+	// Empty turns the route off.
+	Stages []string
 }
 
 // FollowUp configures POST /auto/follow-up (ADR 0014).
@@ -359,6 +364,12 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 	if a.OwnerJID != "" && !ownerJIDPattern.MatchString(a.OwnerJID) {
 		return a, nil, fmt.Errorf("WA_AUTOREPLY_OWNER_JID must be a phone JID (digits@s.whatsapp.net) or a LID (digits@lid), without a device suffix")
 	}
+	if a.Stages, err = autoStages(os.Getenv("WA_AUTOREPLY_STAGES")); err != nil {
+		return a, nil, err
+	}
+	if len(a.Stages) > 0 && !a.Enabled {
+		warnings = append(warnings, "WA_AUTOREPLY_STAGES has no effect without WA_AUTOREPLY_ENABLED=true")
+	}
 	if a.PerDay < a.PerHour {
 		return a, nil, fmt.Errorf("WA_AUTOREPLY_PER_DAY (%d) is below WA_AUTOREPLY_PER_HOUR (%d)", a.PerDay, a.PerHour)
 	}
@@ -384,6 +395,25 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 		return a, nil, fmt.Errorf("%s holds the same token as the API; delete it and restart to get a new one", a.TokenPath)
 	}
 	return a, warnings, nil
+}
+
+// autoStages parses WA_AUTOREPLY_STAGES: names of labels separated by commas.
+func autoStages(raw string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, name := range strings.Split(raw, ",") {
+		name = strings.Join(strings.Fields(name), " ")
+		if name == "" {
+			continue
+		}
+		key := domain.LabelKey(name)
+		if seen[key] {
+			return nil, fmt.Errorf("WA_AUTOREPLY_STAGES has %q twice", name)
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	return out, nil
 }
 
 // RestrictStateDir applies chmod 700 to the state directory and 600 to the session

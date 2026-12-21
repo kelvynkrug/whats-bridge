@@ -16,6 +16,7 @@ const autoToken = "auto-token"
 type stubAuto struct {
 	replies   []domain.AutoReplyInput
 	followUps []domain.FollowUpInput
+	stages    []domain.StageInput
 	calls     []string
 	err       error
 }
@@ -28,6 +29,11 @@ func (a *stubAuto) Reply(_ context.Context, in domain.AutoReplyInput) (string, i
 func (a *stubAuto) FollowUp(_ context.Context, in domain.FollowUpInput) (string, int64, error) {
 	a.followUps = append(a.followUps, in)
 	return "send-2", 4321, a.err
+}
+
+func (a *stubAuto) SetStage(_ context.Context, in domain.StageInput) (domain.StageChange, error) {
+	a.stages = append(a.stages, in)
+	return domain.StageChange{ChatJID: in.ChatJID, Stage: in.Stage, Removed: []string{}, Changed: true}, a.err
 }
 
 func (a *stubAuto) Status(_ context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error) {
@@ -152,6 +158,33 @@ func TestAutoReplyTokenOnlyOnItsRoute(t *testing.T) {
 	}
 	if rec := callAs(t, s, autoToken, "GET", "/health", ""); rec.Code != 200 {
 		t.Fatalf("/health stays public: %d", rec.Code)
+	}
+}
+
+func TestAutoStageRoute(t *testing.T) {
+	auto := &stubAuto{}
+	s, _ := newAutoServer(t, auto, autoToken)
+	const body = `{"chatJid":"5511@s.whatsapp.net","stage":"Proposta"}`
+	rec := callAs(t, s, autoToken, "POST", "/auto/stage", body)
+	if rec.Code != 200 || rec.Body.String() != `{"chatJid":"5511@s.whatsapp.net","stage":"Proposta","removed":[],"changed":true}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/stage", body); rec.Code != 403 || errorCode(t, rec) != "AUTOREPLY_TOKEN_REQUIRED" {
+		t.Fatalf("API token on /auto/stage: %d %s", rec.Code, rec.Body)
+	}
+	for _, bad := range []string{`{"chatJid":"5511@s.whatsapp.net"}`, `{"stage":"Proposta"}`, `{"chatJid":"5511@s.whatsapp.net","stage":["Proposta"]}`,
+		`{"chatJid":"5511@s.whatsapp.net","stage":"Proposta","label":"VIP"}`} {
+		if rec := callAs(t, s, autoToken, "POST", "/auto/stage", bad); rec.Code != 400 {
+			t.Errorf("%s: %d", bad, rec.Code)
+		}
+	}
+	for _, route := range [][2]string{{"GET", "/labels"}, {"POST", "/chats/5511@s.whatsapp.net/labels"}, {"POST", "/chats/5511@s.whatsapp.net/organize"}} {
+		if rec := callAs(t, s, autoToken, route[0], route[1], `{}`); rec.Code != 403 {
+			t.Errorf("autoreply token on %s: %d", route[1], rec.Code)
+		}
+	}
+	if len(auto.stages) != 1 || auto.stages[0].Stage != "Proposta" {
+		t.Fatalf("stages %+v", auto.stages)
 	}
 }
 

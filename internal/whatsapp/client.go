@@ -67,6 +67,10 @@ type waClient interface {
 	// RequestHistory asks the phone, in a message with the given id, for up to count
 	// messages older than oldest, which come back in an ON_DEMAND HistorySync event.
 	RequestHistory(ctx context.Context, id types.MessageID, oldest *types.MessageInfo, count int) error
+	// SendAppState changes settings the owner's devices share, such as labels.
+	SendAppState(ctx context.Context, patch appstate.PatchInfo) error
+	// AppStateSnapshot reads the actions in effect of a whole app state collection.
+	AppStateSnapshot(ctx context.Context, name appstate.WAPatchName) ([]appstate.Mutation, error)
 
 	// HasSession reports whether the device store holds a paired account.
 	HasSession() bool

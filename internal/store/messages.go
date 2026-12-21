@@ -507,7 +507,10 @@ func (s *Store) ListChats(limit int, onlyUnread bool) ([]domain.ChatSummary, err
 		c.IsGroup = isGroup == 1
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return out, s.fillMarks(out)
 }
 
 // ClearUnread resets a chat's unread counter (when the chat is marked as read).

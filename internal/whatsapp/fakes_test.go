@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -37,6 +38,10 @@ type fakeStore struct {
 	failInsert   error
 	receipts     []savedReceipt
 	timers       map[string]chatTimer
+	labels       map[string]string
+	marks        map[string]domain.ChatMark
+	markedAt     map[string]int64
+	synced       map[string]bool
 }
 
 type savedReceipt struct {
@@ -60,7 +65,99 @@ func newFakeStore() *fakeStore {
 		syncedAt:     map[string]int64{},
 		media:        map[string]domain.MediaFiles{},
 		timers:       map[string]chatTimer{},
+		labels:       map[string]string{},
+		marks:        map[string]domain.ChatMark{},
+		markedAt:     map[string]int64{},
+		synced:       map[string]bool{},
 	}
+}
+
+func markKey(m domain.ChatMark) string { return m.ChatJID + "|" + string(m.Kind) + "|" + m.LabelID }
+
+func (s *fakeStore) HasChat(jids ...string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(jids, func(jid string) bool { return s.chats[jid] != nil }), nil
+}
+
+func (s *fakeStore) SaveLabel(l domain.Label, deleted bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.labels[l.ID] = l.Name
+	if deleted {
+		delete(s.labels, l.ID)
+	}
+	return nil
+}
+
+func (s *fakeStore) SaveChatMarks(marks ...domain.ChatMark) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range marks {
+		s.marks[markKey(m)] = m
+		s.markedAt[markKey(m)] = time.Now().UnixMilli()
+	}
+	return nil
+}
+
+func (s *fakeStore) SaveSentMarks(sentAt int64, marks ...domain.ChatMark) error {
+	s.mu.Lock()
+	marks = slices.DeleteFunc(slices.Clone(marks), func(m domain.ChatMark) bool { return s.markedAt[markKey(m)] > sentAt })
+	s.mu.Unlock()
+	return s.SaveChatMarks(marks...)
+}
+
+func (s *fakeStore) ChatMarks(jids ...string) ([]domain.ChatMark, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.ChatMark
+	for _, m := range s.marks {
+		if slices.Contains(jids, m.ChatJID) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) ReplaceAppState(snap store.AppStateSnapshot) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, m := range s.marks {
+		if slices.Contains(snap.Kinds, m.Kind) {
+			delete(s.marks, k)
+		}
+	}
+	for _, m := range snap.Marks {
+		s.marks[markKey(m)] = m
+	}
+	for _, l := range snap.Labels {
+		s.labels[l.ID] = l.Name
+	}
+	s.synced[snap.Name] = true
+	return nil
+}
+
+func (s *fakeStore) AppStateSynced(name string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.synced[name], nil
+}
+
+func (s *fakeStore) ForgetAppState(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.synced, name)
+	return nil
+}
+
+// mark returns the value of a mark, or -99 when there is none.
+func (s *fakeStore) mark(jid string, kind domain.MarkKind, label string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m, ok := s.marks[markKey(domain.ChatMark{ChatJID: jid, Kind: kind, LabelID: label})]; ok {
+		return m.Value
+	}
+	return -99
 }
 
 func (s *fakeStore) SaveReceipt(ids []string, read bool, at int64) error {
@@ -520,6 +617,38 @@ type fakeClient struct {
 	onRetry   func(info *types.MessageInfo, mediaKey []byte)
 	onHistory func(oldest *types.MessageInfo, count int)
 	onWhats   []types.IsOnWhatsAppResponse
+	// collections is what AppStateSnapshot reads, and patches what SendAppState received.
+	collections   map[appstate.WAPatchName][]appstate.Mutation
+	collectionErr error
+	patches       []appstate.PatchInfo
+	patchErr      error
+	// onSnapshot and onPatch run before each of those calls answers, when set.
+	onSnapshot func() error
+	onPatch    func()
+}
+
+func (f *fakeClient) AppStateSnapshot(_ context.Context, name appstate.WAPatchName) ([]appstate.Mutation, error) {
+	if f.onSnapshot != nil {
+		if err := f.onSnapshot(); err != nil {
+			return nil, err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.collections[name], f.collectionErr
+}
+
+func (f *fakeClient) SendAppState(_ context.Context, patch appstate.PatchInfo) error {
+	if f.onPatch != nil {
+		f.onPatch()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.patchErr != nil {
+		return f.patchErr
+	}
+	f.patches = append(f.patches, patch)
+	return nil
 }
 
 func (f *fakeClient) SendMediaRetryReceipt(_ context.Context, info *types.MessageInfo, mediaKey []byte) error {

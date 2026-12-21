@@ -147,6 +147,9 @@ var allowedRoutes = []string{
 	"POST /send/cancel",
 	"POST /chats/*/read",
 	"POST /chats/*/history",
+	"GET /labels",
+	"POST /chats/*/labels",
+	"POST /chats/*/organize",
 	"POST /messages/*/react",
 	"GET /metrics/summary",
 }
@@ -218,6 +221,10 @@ func TestEveryToolCallsItsRoute(t *testing.T) {
 		{"wa_mark_read", map[string]any{"jid": "1@s.whatsapp.net"}, "POST", "/chats/1%40s.whatsapp.net/read", ""},
 		{"wa_fetch_history", map[string]any{"chat": "1@lid"}, "POST", "/chats/1%40lid/history", `{}`},
 		{"wa_fetch_history", map[string]any{"chat": "1@lid", "count": 20}, "POST", "/chats/1%40lid/history", `{"count":20}`},
+		{"wa_organize_chat", map[string]any{"chat": "1@lid", "action": "archive"}, "POST", "/chats/1%40lid/organize", `{"action":"archive"}`},
+		{"wa_organize_chat", map[string]any{"chat": "1@lid", "action": "mute", "hours": 8}, "POST", "/chats/1%40lid/organize", `{"action":"mute","hours":8}`},
+		{"wa_list_labels", nil, "GET", "/labels", ""},
+		{"wa_label_chat", map[string]any{"chat": "1@lid", "add": []string{"Novo"}, "remove": []string{"Velho"}}, "POST", "/chats/1%40lid/labels", `{"add":["Novo"],"remove":["Velho"]}`},
 		{"wa_react", map[string]any{"message_id": "M 1", "emoji": "👍"}, "POST", "/messages/M%201/react", `{"emoji":"👍"}`},
 		{"wa_set_profile", map[string]any{"about": "Oi", "photo_path": "/tmp/f.jpg"}, "POST", "/profile/draft", `{"about":"Oi","photoPath":"/tmp/f.jpg"}`},
 		{"wa_set_profile", map[string]any{"confirm_token": "ct", "name": "x"}, "POST", "/profile/confirm", `{"confirmToken":"ct"}`},
@@ -296,7 +303,7 @@ func TestToolsListMatchesContract(t *testing.T) {
 	sort.Strings(names)
 	want := []string{
 		"wa_cancel", "wa_delete_message", "wa_edit_message", "wa_fetch_history", "wa_group_participants",
-		"wa_list_chats", "wa_mark_read", "wa_media", "wa_react", "wa_read_messages",
+		"wa_label_chat", "wa_list_chats", "wa_list_labels", "wa_mark_read", "wa_media", "wa_organize_chat", "wa_react", "wa_read_messages",
 		"wa_resolve_contact", "wa_search", "wa_send_media", "wa_send_text",
 		"wa_session_status", "wa_set_alias", "wa_set_profile", "wa_usage",
 	}
@@ -306,7 +313,7 @@ func TestToolsListMatchesContract(t *testing.T) {
 	wantRequired := map[string]string{
 		"wa_resolve_contact": "q", "wa_set_alias": "alias,jid", "wa_group_participants": "group",
 		"wa_read_messages": "chat", "wa_search": "q", "wa_media": "message_id",
-		"wa_mark_read": "jid", "wa_fetch_history": "chat", "wa_react": "message_id,emoji",
+		"wa_mark_read": "jid", "wa_fetch_history": "chat", "wa_label_chat": "chat", "wa_organize_chat": "chat,action", "wa_react": "message_id,emoji",
 	}
 	for _, name := range want {
 		if got := strings.Join(required[name], ","); got != wantRequired[name] {
@@ -383,6 +390,8 @@ func TestNoToolReachesARouteOutsideTheList(t *testing.T) {
 			{"wa_group_participants", map[string]any{"group": id}},
 			{"wa_media", map[string]any{"message_id": id}},
 			{"wa_mark_read", map[string]any{"jid": id}},
+			{"wa_label_chat", map[string]any{"chat": id, "add": []string{id}}},
+			{"wa_organize_chat", map[string]any{"chat": id, "action": "pin"}},
 			{"wa_react", map[string]any{"message_id": id, "emoji": "x"}},
 			{"wa_read_messages", map[string]any{"chat": id}},
 			{"wa_search", map[string]any{"q": id, "chat": id}},

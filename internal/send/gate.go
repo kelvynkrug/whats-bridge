@@ -117,6 +117,9 @@ type Connection interface {
 	OtherAddress(ctx context.Context, jid string) string
 	// LookupPhone asks WhatsApp whether a phone JID has an account.
 	LookupPhone(ctx context.Context, phoneJID string) (domain.PhoneLookup, error)
+	// LabelChat puts labels on a chat and takes others off, by label id, and returns what was
+	// not like that yet.
+	LabelChat(ctx context.Context, chatJID string, add, remove []string) (domain.LabelChange, error)
 	// ReachoutBlocked reports whether WhatsApp restricts the account from starting
 	// conversations, and until when (epoch ms, nil when open ended).
 	ReachoutBlocked() (bool, *int64)

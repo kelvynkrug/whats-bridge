@@ -155,6 +155,7 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | no máximo um acompanhamento por conversa nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | só acompanha quem escreveu nesse tempo |
 | `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | acompanhamentos seguidos na mesma conversa enquanto a pessoa não responde |
+| `WA_AUTOREPLY_STAGES` | vazio | etiquetas, separadas por vírgula, que o programa pode pôr numa conversa por `POST /auto/stage` para marcar o estágio dela; crie-as antes no celular |
 
 **Retenção**
 
@@ -206,6 +207,9 @@ Os detalhes de cada grupo estão em [`docs/installation.md`](docs/installation.m
 | `wa_cancel` | Interrompe um envio em andamento ou descarta um rascunho pendente. |
 | `wa_mark_read` | Marca uma conversa como lida. |
 | `wa_fetch_history` | Pede ao celular mensagens mais antigas de uma conversa. |
+| `wa_organize_chat` | Arquiva, fixa ou silencia uma conversa, ou desfaz isso. |
+| `wa_list_labels` | Lista as etiquetas da conta. |
+| `wa_label_chat` | Põe etiquetas numa conversa e tira outras. |
 | `wa_react` | Reage a uma mensagem com um emoji. |
 | `wa_set_profile` | Altera o nome, o recado ou a foto do seu perfil, em dois passos. |
 | `wa_usage` | Devolve métricas de uso: chamadas, envios e erros. |

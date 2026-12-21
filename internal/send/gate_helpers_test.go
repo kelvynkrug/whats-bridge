@@ -47,6 +47,10 @@ type fakeConn struct {
 	onLookup    func(ctx context.Context)
 	lookedUp    []string
 	profileFail string
+	// labels are the ids on the only chat LabelChat is used with, labelled its calls.
+	labels   map[string]bool
+	labelErr error
+	labelled []string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
 	// record, when set, stores each sent text like the real connection does.
@@ -172,6 +176,32 @@ func (f *fakeConn) LookupPhone(ctx context.Context, jid string) (domain.PhoneLoo
 		return l, nil
 	}
 	return domain.PhoneLookup{Registered: true, JID: jid}, nil
+}
+
+func (f *fakeConn) LabelChat(_ context.Context, chatJID string, add, remove []string) (domain.LabelChange, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.labelled = append(f.labelled, fmt.Sprintf("%s +%s -%s", chatJID, strings.Join(add, ","), strings.Join(remove, ",")))
+	change := domain.LabelChange{ChatJID: chatJID}
+	if f.labelErr != nil {
+		return change, f.labelErr
+	}
+	if f.labels == nil {
+		f.labels = map[string]bool{}
+	}
+	for _, id := range add {
+		if !f.labels[id] {
+			f.labels[id] = true
+			change.Added = append(change.Added, id)
+		}
+	}
+	for _, id := range remove {
+		if f.labels[id] {
+			delete(f.labels, id)
+			change.Removed = append(change.Removed, id)
+		}
+	}
+	return change, nil
 }
 
 func (f *fakeConn) ReachoutBlocked() (bool, *int64) {

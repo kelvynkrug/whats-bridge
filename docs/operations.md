@@ -209,11 +209,12 @@ send gate's promise, so it is off unless you turn it on, per daemon.
 daemon creates the mode's token in `$WA_BRIDGE_HOME/autoreply-token` (mode `600`), separate
 from the API token in `token`, and logs a warning that the mode is on (with the path of the
 token, never the token). If the file has a mode other than `600`, the daemon fixes it at
-boot and logs a warning; `whats-bridge doctor` checks it too. Give that file to the program that answers, and only to it. The
-token works only on `POST /auto/reply`, and that route takes no other token. Never paste it
-into a prompt, an MCP configuration or a chat: the language model that writes the replies
-must not hold it. To change the token, stop the daemon, delete the file and start it again
-with the mode on.
+boot and logs a warning; `whats-bridge doctor` checks it too. Give that file to the program
+that answers, and only to it. The token works only on `POST /auto/reply`,
+`POST /auto/follow-up` and `POST /auto/stage`, and those routes take no other token. Never
+paste it into a prompt, an MCP configuration or a chat: the language model that writes the
+replies must not hold it. To change the token, stop the daemon, delete the file and start it
+again with the mode on.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -233,6 +234,7 @@ with the mode on.
 | `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this time |
 | `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | a follow-up only goes to someone who wrote in this time |
 | `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups in a row to the same chat without the person writing back |
+| `WA_AUTOREPLY_STAGES` | empty | labels the program may put on a chat to mark its stage, separated by commas (`Novo,Proposta,Fechado`) |
 
 These limits are separate from the gate's: replies do not count in `WA_SENDS_PER_HOUR` and
 `WA_SENDS_PER_DAY`, and the gate's sends do not count in these. Everything else of the gate
@@ -292,6 +294,14 @@ can try again later. `whats-bridge auto status` shows the follow-ups of the last
 day and how many were refused. Messages nobody asked for are what most often gets an
 account restricted: keep the limits low.
 
+**Stages.** With `WA_AUTOREPLY_STAGES=Novo,Proposta,Fechado`, the program can mark where each
+conversation is with one of those labels, through `POST /auto/stage`
+([ADR 0016](adr/0016-organize-chats-and-label-their-stage.md)). Create the labels on the phone
+first, with the same names (case does not matter): the daemon never creates one, and logs a
+warning with the ones it did not find. `whats-bridge auto status` shows them too. A chat has
+one stage at a time, and your other labels are never touched. The program cannot change the
+stage of a chat that is paused or that you took over.
+
 **Taking over a chat.** Answer from the phone (or the dashboard, or any agent through the
 gate) and the mode stays out of that chat for `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`, counted
 from your last message there. Nothing to switch: the daemon tells its own replies from
@@ -341,8 +351,8 @@ Refusals by the mode's rules do not count. Check the session (`whats-bridge stat
 log, then run `whats-bridge auto on`.
 
 **Watching it.** Every reply and refusal is in the audit (`GET /metrics/audit`):
-`autoreply.sent`, `autoreply.refused` with the code, `autoreply.paused`, `autoreply.resumed`
-and `autoreply.takeover`. The calls show up in the metrics under the agent `autoreply`. The
+`autoreply.sent`, `autoreply.stage`, `autoreply.refused` with the code, `autoreply.paused`,
+`autoreply.resumed` and `autoreply.takeover`. The calls show up in the metrics under the agent `autoreply`. The
 text of a reply is never logged.
 
 ## Troubleshooting

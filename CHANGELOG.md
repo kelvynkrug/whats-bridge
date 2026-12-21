@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the ones the daemon has (ADR 0015).
 - Media that expired on the WhatsApp servers is asked from the phone again before
   `wa_media` answers `MEDIA_EXPIRED` (ADR 0015).
+- Labels and chat settings are mirrored from WhatsApp: `GET /chats` shows `archived`,
+  `pinned`, `muted`, `mutedUntil` and `labels`, and `wa_list_labels`, `wa_label_chat` and
+  `wa_organize_chat` list the labels, label a chat, and archive, pin or mute it
+  (`GET /labels`, `POST /chats/:jid/labels`, `POST /chats/:jid/organize`, schema migration
+  12). Labels are created on the phone (ADR 0016).
+- `POST /auto/stage`: the autoreply mode marks the stage of a conversation with one of the
+  labels listed in `WA_AUTOREPLY_STAGES`, one at a time. `GET /auto` and `whats-bridge auto
+  status` show the stages and which ones have no label on the account (ADR 0016).
 - A draft to a number never contacted checks that it is on WhatsApp (`NOT_ON_WHATSAPP`) and
   uses the address WhatsApp gives, which fixes Brazilian numbers typed with or without the
   ninth digit.
