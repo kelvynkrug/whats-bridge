@@ -559,6 +559,28 @@ type AutoReplyInput struct {
 	ConsultForChat *string `json:"consultForChat,omitempty"`
 }
 
+// FollowUpInput is the body of POST /auto/follow-up (ADR 0014).
+type FollowUpInput struct {
+	ChatJID string `json:"chatJid"`
+	Text    string `json:"text"`
+}
+
+// FollowUpStatus is the follow-up of the autoreply mode in GET /auto.
+type FollowUpStatus struct {
+	// Enabled is WA_AUTOREPLY_FOLLOWUP_ENABLED; Active adds the mode being active.
+	Enabled         bool  `json:"enabled"`
+	Active          bool  `json:"active"`
+	PerDay          int   `json:"perDay"`
+	ChatIntervalMs  int64 `json:"chatIntervalMs"`
+	InboundWindowMs int64 `json:"inboundWindowMs"`
+	// MaxUnanswered is how many follow-ups a chat gets in a row without the person writing.
+	MaxUnanswered int `json:"maxUnanswered"`
+	SentLastHour  int `json:"sentLastHour"`
+	SentLastDay   int `json:"sentLastDay"`
+	// RefusedLastHour counts the follow-ups refused by a policy in the last hour.
+	RefusedLastHour int `json:"refusedLastHour"`
+}
+
 // AutoReplyLimits are the autoreply mode's limits, as configured.
 type AutoReplyLimits struct {
 	PerHour                int   `json:"perHour"`
@@ -609,4 +631,83 @@ type AutoReplyStatus struct {
 	PausedChats  []AutoReplyChatView `json:"pausedChats"`
 	// Owner is the masked owner's chat (WA_AUTOREPLY_OWNER_JID), null when none.
 	Owner *string `json:"owner"`
+	// FollowUp is the follow-up message (ADR 0014).
+	FollowUp FollowUpStatus `json:"followUp"`
+}
+
+// Who wrote a message in GET /auto/chats.
+const (
+	AutoChatFromPerson = "person"
+	AutoChatFromBot    = "bot"
+	AutoChatFromYou    = "you"
+)
+
+// States of a chat in GET /auto/chats.
+const (
+	AutoChatOn       = "on"
+	AutoChatWaiting  = "waiting"
+	AutoChatTakeover = "takeover"
+	AutoChatPaused   = "paused"
+)
+
+// AutoReplyChatMessage is one of the latest messages of a chat in GET /auto/chats.
+type AutoReplyChatMessage struct {
+	ID   string      `json:"id"`
+	TS   int64       `json:"ts"`
+	From string      `json:"from"`
+	Type MessageType `json:"type"`
+	// Text is the text or the caption, null for media without one and for a deleted message.
+	Text    *string `json:"text"`
+	Deleted bool    `json:"deleted"`
+}
+
+// AutoReplyChatLast is who wrote the latest message of a chat, and when.
+type AutoReplyChatLast struct {
+	From string `json:"from"`
+	TS   int64  `json:"ts"`
+}
+
+// AutoReplyConsultView is the open consultation of the owner about a chat.
+type AutoReplyConsultView struct {
+	AskedAt int64 `json:"askedAt"`
+}
+
+// AutoReplyChatItem is a chat the autoreply mode is looking after, in GET /auto/chats.
+type AutoReplyChatItem struct {
+	ChatJID string `json:"chatJid"`
+	// PhoneJID is the real phone behind a LID chat, when known.
+	PhoneJID *string `json:"phoneJid"`
+	Name     *string `json:"name"`
+	// State is on, waiting (an open consultation of the owner), takeover or paused.
+	State       string                 `json:"state"`
+	PausedUntil *int64                 `json:"pausedUntil"`
+	Consult     *AutoReplyConsultView  `json:"consult"`
+	Last        *AutoReplyChatLast     `json:"last"`
+	Messages    []AutoReplyChatMessage `json:"messages"`
+}
+
+// AutoReplyChatCounts counts the chats of GET /auto/chats by state.
+type AutoReplyChatCounts struct {
+	All      int `json:"all"`
+	On       int `json:"on"`
+	Waiting  int `json:"waiting"`
+	Takeover int `json:"takeover"`
+	Paused   int `json:"paused"`
+}
+
+// AutoReplyConsultCounts are the consultations of the owner in the window.
+type AutoReplyConsultCounts struct {
+	LastDay int `json:"lastDay"`
+	Open    int `json:"open"`
+}
+
+// AutoReplyChats is GET /auto/chats.
+type AutoReplyChats struct {
+	WindowMs int64 `json:"windowMs"`
+	// ConversationsLastDay counts the chats the mode delivered a message to in the window.
+	ConversationsLastDay int                    `json:"conversationsLastDay"`
+	Consults             AutoReplyConsultCounts `json:"consults"`
+	Counts               AutoReplyChatCounts    `json:"counts"`
+	Truncated            bool                   `json:"truncated"`
+	Chats                []AutoReplyChatItem    `json:"chats"`
 }

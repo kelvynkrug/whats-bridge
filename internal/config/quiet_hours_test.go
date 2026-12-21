@@ -57,3 +57,25 @@ func TestQuietHoursContains(t *testing.T) {
 		}
 	}
 }
+
+func TestQuietHoursEnds(t *testing.T) {
+	at := func(d, h, m int) time.Time { return time.Date(2026, 1, d, h, m, 0, 0, time.Local) }
+	overnight, _ := ParseQuietHours("23:00-07:00")
+	sameDay, _ := ParseQuietHours("12:00-14:00")
+	cases := []struct {
+		name string
+		q    QuietHours
+		t    time.Time
+		want time.Time
+	}{
+		{"overnight, before midnight", overnight, at(2, 23, 30), at(3, 7, 0)},
+		{"overnight, after midnight", overnight, at(3, 2, 0), at(3, 7, 0)},
+		{"same day", sameDay, at(2, 13, 10), at(2, 14, 0)},
+		{"outside the window", overnight, at(2, 15, 0), at(2, 15, 0)},
+	}
+	for _, c := range cases {
+		if got := c.q.Ends(c.t); !got.Equal(c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

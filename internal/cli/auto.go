@@ -147,9 +147,30 @@ func (a *app) printAuto(st autoStatusResponse) {
 	} else {
 		a.say("   owner: none (WA_AUTOREPLY_OWNER_JID)")
 	}
+	a.printFollowUp(st.FollowUp)
 	if st.Chat != nil {
 		a.printAutoChat(*st.Chat)
 	}
+}
+
+func (a *app) printFollowUp(f domain.FollowUpStatus) {
+	if !f.Enabled {
+		a.say("   follow-ups: disabled (WA_AUTOREPLY_FOLLOWUP_ENABLED)")
+		return
+	}
+	a.say("   follow-ups: %d in the last hour, %d in the last day (limit %d), refused in the last hour: %d",
+		f.SentLastHour, f.SentLastDay, f.PerDay, f.RefusedLastHour)
+	a.say("   follow-up rules: one per chat every %s, to people who wrote in the last %s, at most %d in a row without an answer",
+		humanSpan(f.ChatIntervalMs), humanSpan(f.InboundWindowMs), f.MaxUnanswered)
+}
+
+// humanSpan writes a span of whole hours as hours, or as days when it is whole days.
+func humanSpan(ms int64) string {
+	h := ms / 3_600_000
+	if h >= 24 && h%24 == 0 {
+		return fmt.Sprintf("%dd", h/24)
+	}
+	return fmt.Sprintf("%dh", h)
 }
 
 func (a *app) printAutoChat(v domain.AutoReplyChatView) {

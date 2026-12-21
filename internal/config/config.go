@@ -55,6 +55,19 @@ type QuietHours struct {
 	Raw         string
 }
 
+// Ends is the first minute after t that is out of the window, in t's location, when t is
+// inside it; t itself otherwise.
+func (q QuietHours) Ends(t time.Time) time.Time {
+	if !q.Contains(t) {
+		return t
+	}
+	end := time.Date(t.Year(), t.Month(), t.Day(), q.EndMinute/60, q.EndMinute%60, 0, 0, t.Location())
+	if !end.After(t) {
+		end = end.AddDate(0, 0, 1)
+	}
+	return end
+}
+
 // Contains reports whether t falls inside the window, in t's location.
 func (q QuietHours) Contains(t time.Time) bool {
 	m := t.Hour()*60 + t.Minute()
@@ -93,6 +106,22 @@ type AutoReply struct {
 	// ApprovalConversation how recent the conversation with the person must be.
 	ApprovalWindow       time.Duration
 	ApprovalConversation time.Duration
+	// FollowUp is the follow-up message (ADR 0014): a message that starts again a
+	// conversation the person left without an answer. Off unless FollowUp.Enabled.
+	FollowUp FollowUp
+}
+
+// FollowUp configures POST /auto/follow-up (ADR 0014).
+type FollowUp struct {
+	Enabled bool
+	// PerDay caps the follow-ups in the last 24 hours, inside the mode's own limits.
+	PerDay int
+	// ChatInterval is the shortest gap between two follow-ups in the same chat.
+	ChatInterval time.Duration
+	// InboundWindow is how old the latest message from the person may be.
+	InboundWindow time.Duration
+	// MaxUnanswered caps the follow-ups delivered in a chat since the person last wrote.
+	MaxUnanswered int
 }
 
 var ownerJIDPattern = regexp.MustCompile(`^[0-9]{5,20}@(s\.whatsapp\.net|lid)$`)
@@ -280,6 +309,12 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 	if a.Enabled, err = boolEnv("WA_AUTOREPLY_ENABLED", false); err != nil {
 		return a, nil, err
 	}
+	if a.FollowUp.Enabled, err = boolEnv("WA_AUTOREPLY_FOLLOWUP_ENABLED", false); err != nil {
+		return a, nil, err
+	}
+	if a.FollowUp.Enabled && !a.Enabled {
+		warnings = append(warnings, "WA_AUTOREPLY_FOLLOWUP_ENABLED has no effect without WA_AUTOREPLY_ENABLED=true")
+	}
 	ints := []struct {
 		name     string
 		fallback int
@@ -290,6 +325,8 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 		{"WA_AUTOREPLY_PER_DAY", 300, 1, &a.PerDay},
 		{"WA_AUTOREPLY_MAX_CHARS", 1500, 1, &a.MaxChars},
 		{"WA_AUTOREPLY_OWNER_PER_HOUR", 20, 1, &a.OwnerPerHour},
+		{"WA_AUTOREPLY_FOLLOWUP_PER_DAY", 20, 1, &a.FollowUp.PerDay},
+		{"WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED", 2, 1, &a.FollowUp.MaxUnanswered},
 	}
 	for _, i := range ints {
 		if *i.dst, err = intEnv(i.name, i.fallback, i.min); err != nil {
@@ -308,6 +345,8 @@ func loadAutoReply(home, apiToken string) (AutoReply, []string, error) {
 		{"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES", 720, 1, time.Minute, &a.TakeoverPause},
 		{"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES", 30, 1, time.Minute, &a.ApprovalWindow},
 		{"WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS", 24, 1, time.Hour, &a.ApprovalConversation},
+		{"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS", 72, 1, time.Hour, &a.FollowUp.ChatInterval},
+		{"WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS", 30, 1, 24 * time.Hour, &a.FollowUp.InboundWindow},
 	}
 	for _, d := range durations {
 		n, err := intEnv(d.name, d.fallback, d.min)

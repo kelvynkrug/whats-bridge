@@ -52,10 +52,11 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateContactSavedName,
 	migrateAutoReply,
 	migrateOwnerApprovals,
+	migrateFollowUps,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 9
+const SchemaLatest = 10
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -326,6 +327,21 @@ func migrateOwnerApprovals(tx *sql.Tx) error {
         message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, send_id TEXT NOT NULL,
         used_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS idx_autoreply_approvals_used ON autoreply_approvals(used_at);
+    `)
+	return err
+}
+
+// migrateFollowUps is step 10: the follow-ups of the autoreply mode (ADR 0014), one row per
+// send, written in the transaction of the send, so their limits survive restarts, and the
+// indexes by time that GET /auto/chats reads the mode's messages and consultations by.
+func migrateFollowUps(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+      CREATE TABLE IF NOT EXISTS autoreply_followups (
+        send_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_followups_chat ON autoreply_followups(chat_jid, created_at);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_followups_created ON autoreply_followups(created_at);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_messages_ts ON autoreply_messages(ts);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_consults_created ON autoreply_consults(created_at);
     `)
 	return err
 }

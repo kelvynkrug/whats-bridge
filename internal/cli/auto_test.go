@@ -155,3 +155,33 @@ func TestAutoStatusShowsTheOwner(t *testing.T) {
 		t.Fatalf("output:\n%s", out)
 	}
 }
+
+func TestAutoStatusShowsTheFollowUps(t *testing.T) {
+	startAutoDaemon(t, autoStatus(false), nil)
+	a, out, _ := testApp(t)
+	if code := a.main([]string{"auto", "status"}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if !strings.Contains(out.String(), "follow-ups: disabled (WA_AUTOREPLY_FOLLOWUP_ENABLED)") {
+		t.Fatalf("output:\n%s", out)
+	}
+
+	st := autoStatus(false)
+	st["followUp"] = map[string]any{
+		"enabled": true, "active": true, "perDay": 20, "chatIntervalMs": 72 * 3_600_000, "inboundWindowMs": 30 * 86_400_000,
+		"maxUnanswered": 2, "sentLastHour": 1, "sentLastDay": 6, "refusedLastHour": 3,
+	}
+	startAutoDaemon(t, st, nil)
+	a, out, _ = testApp(t)
+	if code := a.main([]string{"auto", "status"}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, want := range []string{
+		"follow-ups: 1 in the last hour, 6 in the last day (limit 20), refused in the last hour: 3",
+		"one per chat every 3d, to people who wrote in the last 30d, at most 2 in a row without an answer",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+}

@@ -46,6 +46,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`, `AUTOREPLY_CONSULT_INVALID` and
   `AUTOREPLY_APPROVAL_*` refusals, `approvalConversationMs` in the status, `reason` in
   `autoreply.refused`, schema migration 9) (ADR 0013).
+- `POST /auto/follow-up`, off by default (`WA_AUTOREPLY_FOLLOWUP_ENABLED`): the autoreply
+  mode may write again to a person who wrote in the last `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS`,
+  was answered and did not write after that answer, so a sales bot can follow up a lead that
+  went quiet. One per chat in `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` and
+  `WA_AUTOREPLY_FOLLOWUP_PER_DAY` in all, inside the mode's limits, at most
+  `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` (2) in a row without the person writing back
+  (`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`), reactions left out of who wrote last, never to the
+  owner's chat, refused in quiet hours with `AUTOREPLY_FOLLOWUP_QUIET_HOURS` and how long until they
+  end, `AUTOREPLY_FOLLOWUP_*` refusals, `detail.kind: "followup"` in the audit, a `followUp`
+  object in `GET /auto` and its counters in `whats-bridge auto status`, schema migration 10
+  (ADR 0014).
+- `GET /auto/chats` and the dashboard's "Automatic replies" section: the switch of the whole
+  mode (turning it off asks first), its counters, and each chat the mode is looking after
+  with its latest messages marked person, bot or you, who wrote last, its state (bot on,
+  waiting for the owner's answer to a consultation, taken over with the time left, paused)
+  and a switch that pauses or resumes the mode in that chat through the existing routes.
+  The section only shows on a daemon with `WA_AUTOREPLY_ENABLED=true`, and greys out when
+  `GET /auto/chats` fails. The counts cover every chat, and only the newest 100 are read in
+  full; migration 10 also indexes `autoreply_messages(ts)` and `autoreply_consults(created_at)`
+  for it.
 
 ### Changed
 

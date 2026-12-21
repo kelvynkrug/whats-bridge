@@ -35,9 +35,10 @@ type FinishedSend struct {
 type Observer interface {
 	MessageSent(m SentMessage)
 	SendFinished(s FinishedSend)
-	// AllowAutoSend is asked before the first message of an autoreply send goes out. False
-	// holds the send back: it ends cancelled, with nothing sent.
-	AllowAutoSend(chatJID string) bool
+	// AllowAutoSend is asked before the first message of an autoreply send goes out, with
+	// followUp for a follow-up (ADR 0014). False holds the send back: it ends cancelled,
+	// with nothing sent.
+	AllowAutoSend(chatJID string, followUp bool) bool
 }
 
 // errAutoReplyHeld cancels an autoreply send that the mode no longer allows: the mode or
@@ -61,10 +62,10 @@ func (g *Gate) CancelAutoReplies(chats ...string) int {
 	return n
 }
 
-// allowAuto asks the observer whether an autoreply send to jid may still go out.
-func (g *Gate) allowAuto(jid string) bool {
+// allowAuto asks the observer whether the autoreply send of payload to jid may still go out.
+func (g *Gate) allowAuto(jid string, payload draftPayload) bool {
 	o := g.observe()
-	return o == nil || o.AllowAutoSend(jid)
+	return o == nil || o.AllowAutoSend(jid, payload.Grant != nil && payload.Grant.FollowUp)
 }
 
 // SetObserver registers the observer of the gate's sends, replacing any earlier one.

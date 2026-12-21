@@ -198,3 +198,101 @@ func TestMigration9AddsOwnerApprovals(t *testing.T) {
 		t.Fatalf("an existing autoreply send survives: %+v", got)
 	}
 }
+
+func TestFollowUps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wa.db")
+	s := openAt(t, path)
+	now := int64(1_000_000)
+	for _, tok := range []string{"f1", "f2", "held", "reply"} {
+		ok(t, s.InsertDraft(DraftRecord{ConfirmToken: tok, ChatJID: ana, PayloadJSON: "{}", CreatedAt: now, ExpiresAt: now + 100}))
+	}
+	followUp := AutoReplyGrant{FollowUp: true}
+	must(s.ConsumeDraftAndInsertSend("f1", now, SendRecord{SendID: "f1", ChatJID: ana, StartedAt: now, Stage: "done",
+		BubblesSent: domain.Ptr(1), AutoReply: true}, followUp))
+	must(s.ConsumeDraftAndInsertSend("f2", now, SendRecord{SendID: "f2", ChatJID: bia, StartedAt: now + 10, Stage: "queued",
+		BubblesSent: domain.Ptr(0), AutoReply: true}, followUp))
+	must(s.ConsumeDraftAndInsertSend("held", now, SendRecord{SendID: "held", ChatJID: ana, StartedAt: now + 20, Stage: "cancelled",
+		BubblesSent: domain.Ptr(0), AutoReply: true}, followUp))
+	must(s.ConsumeDraftAndInsertSend("reply", now, SendRecord{SendID: "reply", ChatJID: ana, StartedAt: now + 30, Stage: "done",
+		BubblesSent: domain.Ptr(1), AutoReply: true}))
+
+	if n, oldest, err := s.CountFollowUpsSince("", 0); err != nil || n != 2 || oldest == nil || *oldest != now {
+		t.Fatalf("all follow-ups: %d %v %v (a held one or a reply must not count)", n, oldest, err)
+	}
+	if n, _, _ := s.CountFollowUpsSince(ana, 0); n != 1 {
+		t.Fatalf("follow-ups to ana %d", n)
+	}
+	if n, _, _ := s.CountFollowUpsSince("", now+5); n != 1 {
+		t.Fatalf("follow-ups since %d", n)
+	}
+	if n := must(s.CountAutoReplySendsSince(0)); n != 4 {
+		t.Fatalf("a follow-up is a send of the mode: %d", n)
+	}
+
+	ok(t, s.Close())
+	r := openAt(t, path)
+	if n, _, _ := r.CountFollowUpsSince(ana, 0); n != 1 {
+		t.Fatal("follow-ups are forgotten after a restart")
+	}
+	ok(t, r.UpsertMessage(domain.StoredMessage{ID: "o1", ChatJID: ana, FromMe: true, TS: 60, Type: domain.TypeText, MediaState: domain.MediaNone}, "{}"))
+	ok(t, r.UpsertMessage(domain.StoredMessage{ID: "i1", ChatJID: ana, TS: 70, Type: domain.TypeText, MediaState: domain.MediaNone}, "{}"))
+	if ts := must(r.LastOutboundMessageAt(ana)); ts == nil || *ts != 60 {
+		t.Fatalf("last outbound %v", ts)
+	}
+	if ts := must(r.LastOutboundMessageAt(bia)); ts != nil {
+		t.Fatalf("last outbound of bia %v", *ts)
+	}
+}
+
+func TestMigration10AddsFollowUps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v9.db")
+	s := openAt(t, path)
+	ok(t, s.Close())
+	rawExec(t, path, `DROP TABLE autoreply_followups; DROP INDEX idx_autoreply_messages_ts;
+		DROP INDEX idx_autoreply_consults_created`)
+
+	m := reopenAt(t, path, 9)
+	if n, _, err := m.CountFollowUpsSince("", 0); err != nil || n != 0 {
+		t.Fatalf("follow-ups %d %v", n, err)
+	}
+	for _, index := range []string{"idx_autoreply_followups_chat", "idx_autoreply_followups_created",
+		"idx_autoreply_messages_ts", "idx_autoreply_consults_created"} {
+		var n int
+		ok(t, m.r.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, index).Scan(&n))
+		if n != 1 {
+			t.Errorf("index %s missing", index)
+		}
+	}
+}
+
+// A follow-up that failed counts only once it delivered a bubble.
+func TestFollowUpsThatFailed(t *testing.T) {
+	s := openTest(t)
+	now := int64(1_000_000)
+	for i, sent := range []int{0, 1} {
+		tok := []string{"none", "one"}[i]
+		ok(t, s.InsertDraft(DraftRecord{ConfirmToken: tok, ChatJID: ana, PayloadJSON: "{}", CreatedAt: now, ExpiresAt: now + 100}))
+		must(s.ConsumeDraftAndInsertSend(tok, now, SendRecord{SendID: tok, ChatJID: ana, StartedAt: now + int64(i), Stage: "failed",
+			BubblesTotal: domain.Ptr(2), BubblesSent: domain.Ptr(sent), AutoReply: true}, AutoReplyGrant{FollowUp: true}))
+	}
+	if n, oldest, err := s.CountFollowUpsSince(ana, 0); err != nil || n != 1 || oldest == nil || *oldest != now+1 {
+		t.Fatalf("failed follow-ups: %d %v %v (only the one that delivered a bubble counts)", n, oldest, err)
+	}
+}
+
+func TestLastMessagesLeaveOutReactions(t *testing.T) {
+	s := openTest(t)
+	msg := func(id string, fromMe bool, ts int64, typ domain.MessageType) {
+		ok(t, s.UpsertMessage(domain.StoredMessage{ID: id, ChatJID: ana, FromMe: fromMe, TS: ts, Type: typ, MediaState: domain.MediaNone}, "{}"))
+	}
+	msg("out", true, 10, domain.TypeText)
+	msg("in", false, 20, domain.TypeText)
+	msg("out-react", true, 30, domain.TypeReaction)
+	msg("in-react", false, 40, domain.TypeReaction)
+	if ts := must(s.LastOutboundMessageAt(ana)); ts == nil || *ts != 10 {
+		t.Fatalf("last outbound %v", ts)
+	}
+	if ts := must(s.LastInboundMessageAt(ana)); ts == nil || *ts != 20 {
+		t.Fatalf("last inbound %v", ts)
+	}
+}

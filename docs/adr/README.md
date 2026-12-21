@@ -20,6 +20,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0011](0011-let-the-dashboard-confirm-sends.md) | Let the dashboard confirm sends | Accepted |
 | [0012](0012-change-the-profile-behind-the-gate.md) | Change the profile behind the gate | Accepted |
 | [0013](0013-autoreply-mode-for-a-trusted-executor.md) | Autoreply mode for a trusted executor | Accepted |
+| [0014](0014-follow-up-messages-in-the-autoreply-mode.md) | Follow-up messages in the autoreply mode | Accepted |
 
 ## Adding a record
 

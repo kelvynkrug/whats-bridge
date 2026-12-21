@@ -483,6 +483,7 @@
       if (!identityLoaded) loadIdentity();
       renderAll();
       refreshInbox();
+      refreshAuto();
       loadInstances();
       state.lastUpdated = Date.now();
       startEvents();
@@ -1399,6 +1400,266 @@
     });
   }
 
+  // ------------------------------------------------------- atendimento automático
+
+  /*
+   * The autoreply mode (ADR 0013): the global switch, its counters and the chats it is
+   * looking after, each with a switch of its own. The pause lives in the daemon: the switches
+   * call POST /auto/pause|resume and /auto/chats/:jid/pause|resume. The section only shows on
+   * a daemon running with WA_AUTOREPLY_ENABLED=true.
+   */
+  var AUTO_FILTERS = { all: true, on: true, paused: true, takeover: true };
+  var AUTO_FROM = { person: true, bot: true, you: true };
+  var AUTO_STATES = { on: 'ok', waiting: 'info', takeover: 'warn', paused: 'warn' };
+
+  var auto = { status: null, list: null, filter: 'all', busy: {} };
+
+  function refreshAuto() {
+    Promise.all([apiFetch('/auto'), apiFetch('/auto/chats')]).then(function (r) {
+      auto.status = r[0] || null;
+      auto.list = r[1] || null;
+      renderAuto();
+    }, function (err) {
+      if (err && err.code === 'AUTOREPLY_DISABLED') {
+        auto.status = null;
+        renderAuto();
+        return;
+      }
+      $('panel-auto').classList.add('stale');
+    });
+  }
+
+  function autoBotOn(c) { return c.state === 'on' || c.state === 'waiting'; }
+
+  function autoShown(c) {
+    if (auto.filter === 'all') return true;
+    if (auto.filter === 'on') return autoBotOn(c);
+    return c.state === auto.filter;
+  }
+
+  /** Time left as "9h40" or "25 min". */
+  function fmtLeft(ms) {
+    var m = Math.max(1, Math.ceil(ms / 60000));
+    if (m < 60) return m + ' min';
+    return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
+  }
+
+  function fmtHourMin(ts) {
+    return new Date(ts).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /** Today's time, or the day and time for an older moment. */
+  function fmtWhen(ts) {
+    return new Date(ts).toDateString() === new Date().toDateString() ? fmtHourMin(ts) : fmtDayTime(ts);
+  }
+
+  function autoName(c) { return c.name || maskPhone(c.phoneJid || c.chatJid); }
+
+  function autoSwitch(on, label, disabled, withWord) {
+    var b = el('button', 'ar-switch');
+    b.type = 'button';
+    b.setAttribute('role', 'switch');
+    b.setAttribute('aria-checked', String(!!on));
+    b.setAttribute('aria-label', label);
+    b.disabled = !!disabled;
+    var track = el('span', 'ar-track');
+    track.setAttribute('aria-hidden', 'true');
+    track.appendChild(el('span', 'ar-thumb'));
+    b.appendChild(track);
+    if (withWord) b.appendChild(el('span', 'ar-word', on ? t('auto.switchOn') : t('auto.switchOff')));
+    return b;
+  }
+
+  function autoTag(from) { return el('span', 'ar-tag from-' + from, t('auto.from.' + from)); }
+
+  function autoStateHint(c) {
+    var now = Date.now();
+    if (c.state === 'waiting') return t('auto.hint.waiting', { time: fmtWhen(c.consult.askedAt) });
+    if (c.state === 'takeover') return t('auto.hint.takeover', { time: fmtLeft((c.pausedUntil || now) - now) });
+    if (c.state === 'paused') return c.pausedUntil ? t('auto.hint.pausedUntil', { time: fmtWhen(c.pausedUntil) }) : t('auto.hint.paused');
+    if (!c.last) return '';
+    return t('auto.hint.' + c.last.from);
+  }
+
+  function autoRow(c, active, pauseMs) {
+    var li = el('li', 'ar-row is-' + c.state);
+    var name = autoName(c);
+
+    var who = el('div', 'ar-who');
+    var av = el('span', 'avatar', c.name ? initials(c.name) : '#');
+    av.setAttribute('aria-hidden', 'true');
+    who.appendChild(av);
+    var id = el('div', 'ar-id');
+    id.appendChild(el('span', 'ar-name', name));
+    if (c.name) id.appendChild(el('span', 'ar-num', maskPhone(c.phoneJid || c.chatJid)));
+    who.appendChild(id);
+    li.appendChild(who);
+
+    var msgs = el('ol', 'ar-msgs');
+    msgs.setAttribute('aria-label', t('auto.messagesAria'));
+    (c.messages || []).forEach(function (m) {
+      var row = el('li', 'ar-msg from-' + m.from);
+      row.appendChild(autoTag(m.from));
+      var text = m.deleted ? t('inbox.deleted') : (m.text || (MEDIA_ICON[m.type] ? t('media.' + m.type) : '[' + m.type + ']'));
+      row.appendChild(el('span', 'ar-text' + (m.deleted ? ' gone' : ''), text));
+      msgs.appendChild(row);
+    });
+    li.appendChild(msgs);
+
+    var st = el('div', 'ar-state');
+    if (c.last) {
+      var last = el('span', 'ar-last');
+      last.appendChild(el('span', 'micro', t('auto.lastBy')));
+      last.appendChild(document.createTextNode(' '));
+      last.appendChild(el('b', '', t('auto.from.' + c.last.from)));
+      last.appendChild(document.createTextNode(' '));
+      last.appendChild(el('span', 'mono', relTime(c.last.ts)));
+      st.appendChild(last);
+    }
+    st.appendChild(el('span', 'chip ' + AUTO_STATES[c.state], t('auto.state.' + c.state)));
+    var hint = autoStateHint(c);
+    if (hint) st.appendChild(el('span', 'ar-hint', hint));
+    if (c.state === 'takeover' && c.pausedUntil && pauseMs) {
+      var bar = el('div', 'bar warn');
+      bar.setAttribute('aria-hidden', 'true');
+      var fill = el('i');
+      fill.style.width = Math.max(0, Math.min(100, (c.pausedUntil - Date.now()) / pauseMs * 100)) + '%';
+      bar.appendChild(fill);
+      st.appendChild(bar);
+    }
+    li.appendChild(st);
+
+    var tg = el('div', 'ar-toggle');
+    tg.appendChild(el('span', 'micro', t('auto.chatSwitch')));
+    var sw = autoSwitch(autoBotOn(c), t('auto.switchAria', { name: name }), !active || auto.busy[c.chatJid], true);
+    sw.addEventListener('click', function () { toggleAutoChat(c); });
+    tg.appendChild(sw);
+    li.appendChild(tg);
+    return li;
+  }
+
+  function renderAuto() {
+    var panel = $('panel-auto');
+    var s = auto.status;
+    panel.classList.toggle('hidden', !s || !s.enabled);
+    if (!s || !s.enabled) return;
+    panel.classList.remove('stale');
+    var list = auto.list || { chats: [], counts: {}, consults: {} };
+    var counts = list.counts || {};
+    var consults = list.consults || {};
+    var active = !!s.active;
+    panel.classList.toggle('is-off', !active);
+
+    var master = $('auto-master');
+    master.setAttribute('aria-checked', String(active));
+    master.disabled = !!auto.busy.master;
+    var failures = s.pausedReason === 'send_failures';
+    $('auto-master-state').textContent = active ? t('auto.on') : (failures ? t('auto.offFailures') : t('auto.off'));
+    var hint;
+    if (active) hint = s.changedAt ? t('auto.hint.onSince', { time: fmtWhen(s.changedAt) }) : t('auto.hint.on');
+    else if (s.changedAt) hint = failures ? t('auto.hint.offFailures', { time: fmtWhen(s.changedAt) }) : t('auto.hint.off', { time: fmtWhen(s.changedAt) });
+    else hint = t('auto.hint.offNever');
+    $('auto-master-hint').textContent = hint;
+    $('auto-off-note').classList.toggle('hidden', active);
+
+    var c = s.counters || {};
+    var l = s.limits || {};
+    $('auto-sent').textContent = fmtInt(c.sentLastDay);
+    $('auto-sent-limit').textContent = ' / ' + fmtInt(l.perDay);
+    $('auto-sent-hint').textContent = t('auto.repliesHint', { n: fmtInt(c.sentLastHour), limit: fmtInt(l.perHour) });
+    $('auto-conversations').textContent = fmtInt(list.conversationsLastDay);
+    $('auto-consults').textContent = fmtInt(consults.lastDay);
+    $('auto-consults-hint').textContent = tn('auto.consultsHint', consults.open || 0);
+    $('auto-with-you').textContent = fmtInt((counts.paused || 0) + (counts.takeover || 0));
+
+    var filterCounts = {
+      all: counts.all || 0, on: (counts.on || 0) + (counts.waiting || 0),
+      paused: counts.paused || 0, takeover: counts.takeover || 0
+    };
+    var seg = $('auto-filters');
+    clear(seg);
+    Object.keys(AUTO_FILTERS).forEach(function (f) {
+      var b = el('button', '', t('auto.filter.' + f) + ' ');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(auto.filter === f));
+      b.appendChild(el('span', 'n', fmtInt(filterCounts[f])));
+      b.addEventListener('click', function () { auto.filter = f; renderAuto(); });
+      seg.appendChild(b);
+    });
+
+    var ul = $('auto-list');
+    clear(ul);
+    var shown = (list.chats || []).filter(autoShown);
+    shown.forEach(function (chat) { ul.appendChild(autoRow(chat, active, l.takeoverPauseMs)); });
+    var empty = $('auto-empty');
+    empty.textContent = auto.filter === 'all' ? t('auto.emptyAll') : t('auto.empty');
+    empty.classList.toggle('hidden', shown.length > 0);
+    $('auto-truncated').textContent = list.truncated ? t('auto.truncated', { n: fmtInt((list.chats || []).length) }) : '';
+    $('auto-truncated').classList.toggle('hidden', !list.truncated);
+  }
+
+  function renderAutoLegend() {
+    var legend = $('auto-legend');
+    clear(legend);
+    Object.keys(AUTO_FROM).forEach(function (from, i) {
+      if (i) legend.appendChild(document.createTextNode(' · '));
+      legend.appendChild(autoTag(from));
+      legend.appendChild(document.createTextNode(' ' + t('auto.legend.' + from)));
+    });
+  }
+
+  function setAutoMaster(on) {
+    auto.busy.master = true;
+    renderAuto();
+    apiFetch(on ? '/auto/resume' : '/auto/pause', { method: 'POST' }).then(function (st) {
+      auto.status = st || auto.status;
+      toast(on ? t('auto.toast.on') : t('auto.toast.off'));
+    }, function (err) {
+      toast(t('auto.toast.failed', { msg: err.message }));
+    }).then(function () {
+      auto.busy.master = false;
+      refreshAuto();
+    });
+  }
+
+  function toggleAutoChat(c) {
+    var jid = c.chatJid;
+    if (auto.busy[jid]) return;
+    var name = autoName(c);
+    var pausing = autoBotOn(c);
+    var wasTakeover = c.state === 'takeover';
+    auto.busy[jid] = true;
+    renderAuto();
+    apiFetch('/auto/chats/' + encodeURIComponent(jid) + (pausing ? '/pause' : '/resume'), { method: 'POST' }).then(function () {
+      if (pausing) toast(t('auto.toast.chatPaused', { name: name }));
+      else toast(wasTakeover ? t('auto.toast.takeoverResumed', { name: name }) : t('auto.toast.chatResumed', { name: name }));
+    }, function (err) {
+      toast(t('auto.toast.failed', { msg: err.message }));
+    }).then(function () {
+      delete auto.busy[jid];
+      refreshAuto();
+    });
+  }
+
+  function bindAuto() {
+    renderAutoLegend();
+    var dialog = $('auto-confirm');
+    $('auto-master').addEventListener('click', function () {
+      if (!auto.status || auto.busy.master) return;
+      if (auto.status.active) {
+        dialog.showModal();
+        $('auto-keep').focus();
+      } else {
+        setAutoMaster(true);
+      }
+    });
+    $('auto-keep').addEventListener('click', function () { dialog.close(); });
+    $('auto-off').addEventListener('click', function () {
+      dialog.close();
+      setAutoMaster(false);
+    });
+  }
+
   // -------------------------------------------------------------------- kpis
 
   function sparkline(series, alarm) {
@@ -1968,6 +2229,7 @@
     $('logs-copy').addEventListener('click', function () { copyText('whats-bridge logs', t('logs.copied')); });
 
     bindInbox();
+    bindAuto();
 
     $('open-search').addEventListener('click', openPalette);
     $('q').addEventListener('input', runSearch);

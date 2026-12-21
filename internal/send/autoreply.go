@@ -76,7 +76,15 @@ func autoRefusal(status int, code, message string) *apperr.Error {
 
 // refuse records autoreply.refused with the error code and returns err.
 func (a *AutoReply) refuse(traceID, chat string, now int64, err *apperr.Error) error {
+	return a.refuseKind(traceID, kindReply, chat, now, err)
+}
+
+// refuseKind is refuse for a send of the given kind, which goes in detail.kind.
+func (a *AutoReply) refuseKind(traceID, kind, chat string, now int64, err *apperr.Error) error {
 	detail := map[string]any{"code": err.Code}
+	if kind != kindReply {
+		detail["kind"] = kind
+	}
 	if d, ok := err.Detail.(map[string]any); ok {
 		for _, key := range []string{"scope", "reason"} {
 			if v, ok := d[key]; ok {
@@ -122,58 +130,9 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 	defer a.mu.Unlock()
 	now := a.g.nowMs()
 
-	if !a.cfg.Enabled {
-		return "", 0, a.refuse(traceID, "", now, autoRefusal(http.StatusConflict, "AUTOREPLY_DISABLED",
-			"the autoreply mode is disabled on this daemon (WA_AUTOREPLY_ENABLED)"))
-	}
-	state, err := a.g.store.GetAutoReplyState()
+	jid, err := a.admit(ctx, traceID, kindReply, in.ChatJID, in.Text, now)
 	if err != nil {
 		return "", 0, err
-	}
-	if state.Paused {
-		return "", 0, a.refuse(traceID, "", now, autoRefusal(http.StatusConflict, "AUTOREPLY_PAUSED",
-			"the autoreply mode is paused; resume it with 'whats-bridge auto on'").
-			WithDetail(map[string]any{"reason": state.Reason, "changedAt": state.ChangedAt}))
-	}
-
-	jid, err := directChat(in.ChatJID)
-	if err != nil {
-		if ae, ok := apperr.As(err); ok && ae.Code != "VALIDATION" {
-			return "", 0, a.refuse(traceID, in.ChatJID, now, ae)
-		}
-		return "", 0, err
-	}
-	if strings.TrimSpace(in.Text) == "" {
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_EMPTY", `"text" is empty`))
-	}
-	if n := utf8.RuneCountInString(in.Text); n > a.cfg.MaxChars {
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_TOO_LONG",
-			fmt.Sprintf("the text has %d characters; the limit is %d", n, a.cfg.MaxChars)).
-			WithDetail(map[string]any{"chars": n, "maxChars": a.cfg.MaxChars}))
-	}
-	requested := jid
-	jid = a.g.conn.CanonicalChat(ctx, jid)
-
-	block, err := a.g.IsBlocked(ctx, requested, jid)
-	if err != nil {
-		return "", 0, err
-	}
-	if block.Blocked {
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusForbidden, "AUTOREPLY_BLOCKED",
-			fmt.Sprintf("destination blocked (%s)", block.Reason)))
-	}
-
-	view, err := a.chatView(jid, now)
-	if err != nil {
-		return "", 0, err
-	}
-	if view.Paused {
-		code, msg := "AUTOREPLY_CHAT_PAUSED", "the autoreply mode is paused in this chat"
-		if *view.Reason == PauseTakeover {
-			code, msg = "AUTOREPLY_TAKEOVER", "a human answered this chat; the autoreply mode stays out of it for now"
-		}
-		return "", 0, a.refuse(traceID, jid, now, autoRefusal(http.StatusConflict, code, msg).
-			WithDetail(map[string]any{"pausedUntil": view.PausedUntil}))
 	}
 
 	owner := a.isOwner(a.ownerAddresses(ctx), jid)
@@ -223,36 +182,7 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 		return "", 0, a.refuse(traceID, jid, now, limit)
 	}
 
-	draft, err := a.g.DraftAutoReply(ctx, jid, in.Text, quote, grant)
-	if err != nil {
-		if ae, ok := apperr.As(err); ok {
-			return "", 0, a.refuse(traceID, jid, now, ae)
-		}
-		return "", 0, err
-	}
-	var warning *apperr.Error
-	switch {
-	case slices.Contains(draft.Warnings, domain.WarnNeverContacted):
-		warning = autoRefusal(http.StatusConflict, "AUTOREPLY_NEW_CONTACT",
-			"the autoreply mode never starts a conversation")
-	case slices.Contains(draft.Warnings, domain.WarnQuietHours):
-		warning = autoRefusal(http.StatusConflict, "AUTOREPLY_QUIET_HOURS",
-			fmt.Sprintf("quiet hours (%s): the autoreply mode does not send now", a.g.cfg.QuietHours.Raw))
-	}
-	if warning != nil {
-		a.discard(ctx, draft.ConfirmToken)
-		return "", 0, a.refuse(traceID, jid, now, warning)
-	}
-
-	sendID, etaMs, err := a.g.ConfirmAutoReply(ctx, draft.ConfirmToken)
-	if err != nil {
-		a.discard(ctx, draft.ConfirmToken)
-		if ae, ok := apperr.As(err); ok {
-			return "", 0, a.refuse(traceID, jid, now, ae)
-		}
-		return "", 0, err
-	}
-	detail := map[string]any{"sendId": sendID, "draftId": DraftIDFor(draft.ConfirmToken), "bubbles": len(draft.Bubbles)}
+	detail := map[string]any{}
 	if quote != nil {
 		detail["replyToMessageId"] = *quote
 	}
@@ -265,6 +195,121 @@ func (a *AutoReply) Reply(ctx context.Context, in domain.AutoReplyInput) (string
 	}
 	if grant != nil && grant.ConsultFor != "" {
 		detail["consultFor"] = grant.ConsultFor
+	}
+	return a.deliver(ctx, traceID, kindReply, jid, in.Text, quote, grant, now, detail)
+}
+
+// Kinds of a send of the mode, in detail.kind of its audit events. A reply has none, as
+// before follow-ups existed.
+const (
+	kindReply    = ""
+	kindFollowUp = "followup"
+)
+
+// admit runs the checks every send of the mode starts with: the mode on and not paused (and
+// the follow-up on, for one), a person's chat, the text, the blocklist and the chat's own
+// pause or takeover. It returns the canonical chat.
+func (a *AutoReply) admit(ctx context.Context, traceID, kind, chat, text string, now int64) (string, error) {
+	if !a.cfg.Enabled {
+		return "", a.refuseKind(traceID, kind, "", now, autoRefusal(http.StatusConflict, "AUTOREPLY_DISABLED",
+			"the autoreply mode is disabled on this daemon (WA_AUTOREPLY_ENABLED)"))
+	}
+	if kind == kindFollowUp && !a.cfg.FollowUp.Enabled {
+		return "", a.refuseKind(traceID, kind, "", now, autoRefusal(http.StatusConflict, "AUTOREPLY_FOLLOWUP_DISABLED",
+			"follow-ups are disabled on this daemon (WA_AUTOREPLY_FOLLOWUP_ENABLED)"))
+	}
+	state, err := a.g.store.GetAutoReplyState()
+	if err != nil {
+		return "", err
+	}
+	if state.Paused {
+		return "", a.refuseKind(traceID, kind, "", now, autoRefusal(http.StatusConflict, "AUTOREPLY_PAUSED",
+			"the autoreply mode is paused; resume it with 'whats-bridge auto on'").
+			WithDetail(map[string]any{"reason": state.Reason, "changedAt": state.ChangedAt}))
+	}
+
+	jid, err := directChat(chat)
+	if err != nil {
+		if ae, ok := apperr.As(err); ok && ae.Code != "VALIDATION" {
+			return "", a.refuseKind(traceID, kind, chat, now, ae)
+		}
+		return "", err
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_EMPTY", `"text" is empty`))
+	}
+	if n := utf8.RuneCountInString(text); n > a.cfg.MaxChars {
+		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusBadRequest, "AUTOREPLY_TEXT_TOO_LONG",
+			fmt.Sprintf("the text has %d characters; the limit is %d", n, a.cfg.MaxChars)).
+			WithDetail(map[string]any{"chars": n, "maxChars": a.cfg.MaxChars}))
+	}
+	requested := jid
+	jid = a.g.conn.CanonicalChat(ctx, jid)
+
+	block, err := a.g.IsBlocked(ctx, requested, jid)
+	if err != nil {
+		return "", err
+	}
+	if block.Blocked {
+		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusForbidden, "AUTOREPLY_BLOCKED",
+			fmt.Sprintf("destination blocked (%s)", block.Reason)))
+	}
+
+	view, err := a.chatView(jid, now)
+	if err != nil {
+		return "", err
+	}
+	if view.Paused {
+		code, msg := "AUTOREPLY_CHAT_PAUSED", "the autoreply mode is paused in this chat"
+		if *view.Reason == PauseTakeover {
+			code, msg = "AUTOREPLY_TAKEOVER", "a human answered this chat; the autoreply mode stays out of it for now"
+		}
+		return "", a.refuseKind(traceID, kind, jid, now, autoRefusal(http.StatusConflict, code, msg).
+			WithDetail(map[string]any{"pausedUntil": view.PausedUntil}))
+	}
+	return jid, nil
+}
+
+// deliver drafts and confirms a send of the mode that passed every check, discarding the
+// draft when the gate sees a first contact or quiet hours, and records autoreply.sent with
+// detail.
+func (a *AutoReply) deliver(ctx context.Context, traceID, kind, jid, text string, quote *string, grant *store.AutoReplyGrant, now int64, detail map[string]any) (string, int64, error) {
+	draft, err := a.g.DraftAutoReply(ctx, jid, text, quote, grant)
+	if err != nil {
+		if ae, ok := apperr.As(err); ok {
+			return "", 0, a.refuseKind(traceID, kind, jid, now, ae)
+		}
+		return "", 0, err
+	}
+	var warning *apperr.Error
+	switch {
+	case slices.Contains(draft.Warnings, domain.WarnNeverContacted):
+		warning = autoRefusal(http.StatusConflict, "AUTOREPLY_NEW_CONTACT",
+			"the autoreply mode never starts a conversation")
+	case slices.Contains(draft.Warnings, domain.WarnQuietHours) && kind == kindFollowUp:
+		warning = a.followUpQuietHours(now)
+	case slices.Contains(draft.Warnings, domain.WarnQuietHours):
+		warning = autoRefusal(http.StatusConflict, "AUTOREPLY_QUIET_HOURS",
+			fmt.Sprintf("quiet hours (%s): the autoreply mode does not send now", a.g.cfg.QuietHours.Raw))
+	}
+	if warning != nil {
+		a.discard(ctx, draft.ConfirmToken)
+		return "", 0, a.refuseKind(traceID, kind, jid, now, warning)
+	}
+
+	sendID, etaMs, err := a.g.ConfirmAutoReply(ctx, draft.ConfirmToken)
+	if err != nil {
+		a.discard(ctx, draft.ConfirmToken)
+		if ae, ok := apperr.As(err); ok {
+			return "", 0, a.refuseKind(traceID, kind, jid, now, ae)
+		}
+		return "", 0, err
+	}
+	detail["sendId"] = sendID
+	detail["draftId"] = DraftIDFor(draft.ConfirmToken)
+	detail["bubbles"] = len(draft.Bubbles)
+	if kind != kindReply {
+		detail["kind"] = kind
 	}
 	a.g.record(domain.AuditEvent{
 		TS: now, TraceID: traceID, Agent: AutoReplyAgent, Action: domain.AuditAutoReplySent,
@@ -569,8 +614,9 @@ func (a *AutoReply) holdChat(chat string) {
 }
 
 // AllowAutoSend implements Observer: the last check before a reply's first message goes
-// out, so a pause or a takeover that came while it waited in the queue holds it back.
-func (a *AutoReply) AllowAutoSend(jid string) bool {
+// out, so a pause or a takeover that came while it waited in the queue holds it back. A
+// follow-up is also held back when the person wrote after the account's last message.
+func (a *AutoReply) AllowAutoSend(jid string, followUp bool) bool {
 	if !a.cfg.Enabled {
 		return false
 	}
@@ -587,7 +633,18 @@ func (a *AutoReply) AllowAutoSend(jid string) bool {
 		a.g.log.Error("autoreply: failed to check the chat before a send", "error", err)
 		return false
 	}
-	return !view.Paused
+	if view.Paused {
+		return false
+	}
+	if !followUp {
+		return true
+	}
+	waiting, err := a.personWroteLast(jid)
+	if err != nil {
+		a.g.log.Error("autoreply: failed to check the chat before a follow-up", "error", err)
+		return false
+	}
+	return !waiting
 }
 
 // MessageSent implements Observer: a message the gate sent for anyone but the mode is a
@@ -717,10 +774,14 @@ func (a *AutoReply) Status(ctx context.Context, chat string) (domain.AutoReplySt
 	if err != nil {
 		return out, nil, err
 	}
+	// The refusals of the follow-up have their own counter, in followUp.refusedLastHour.
 	for _, e := range events {
-		if e.Action == domain.AuditAutoReplyRefused {
+		if _, followUp := e.Detail["kind"]; e.Action == domain.AuditAutoReplyRefused && !followUp {
 			out.Counters.RefusedLastHour++
 		}
+	}
+	if out.FollowUp, err = a.followUpStatus(now, events, out.Active); err != nil {
+		return out, nil, err
 	}
 	paused, err := a.g.store.ListPausedAutoReplyChats(now)
 	if err != nil {

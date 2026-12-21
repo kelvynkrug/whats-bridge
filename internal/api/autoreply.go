@@ -10,11 +10,12 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 )
 
-// The autoreply routes (ADR 0013). POST /auto/reply takes only the autoreply token; the
-// others take the API token, like every route.
+// The autoreply routes (ADR 0013, ADR 0014). POST /auto/reply and POST /auto/follow-up take
+// only the autoreply token; the others take the API token, like every route.
 
 const (
 	autoReplyPath = "/auto/reply"
+	followUpPath  = "/auto/follow-up"
 	// AutoReplyAgent is the agent of every call made with the autoreply token.
 	AutoReplyAgent = "autoreply"
 	// maxPauseMinutes caps the minutes of a chat pause (a year).
@@ -24,7 +25,9 @@ const (
 // AutoReply is the autoreply mode.
 type AutoReply interface {
 	Reply(ctx context.Context, in domain.AutoReplyInput) (sendID string, etaMs int64, err error)
+	FollowUp(ctx context.Context, in domain.FollowUpInput) (sendID string, etaMs int64, err error)
 	Status(ctx context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error)
+	Chats(ctx context.Context) (domain.AutoReplyChats, error)
 	Pause(ctx context.Context, agent string) error
 	Resume(ctx context.Context, agent string) error
 	PauseChat(ctx context.Context, chat string, minutes *int64, agent string) (domain.AutoReplyChatView, error)
@@ -37,16 +40,16 @@ type autoStatusView struct {
 	Chat *domain.AutoReplyChatView `json:"chat"`
 }
 
-// authorize decides who may call path: the autoreply token only on /auto/reply, the API
-// token everywhere else. The route the mux matched counts too, so an escaped spelling of
-// /auto/reply is still that route. It returns nil when the call goes on.
+// authorize decides who may call path: the autoreply token only on /auto/reply and
+// /auto/follow-up, the API token everywhere else. The route the mux matched counts too, so
+// an escaped spelling of either is still that route. It returns nil when the call goes on.
 func (s *Server) authorize(path, header string, st *callState) *apperr.Error {
 	if isPublicPath(path) {
 		return nil
 	}
 	api := validBearer(header, s.deps.Token)
 	auto := s.deps.AutoReplyToken != "" && validBearer(header, s.deps.AutoReplyToken)
-	reply := path == autoReplyPath || st.route == autoReplyPath
+	reply := isAutoTokenPath(path) || isAutoTokenPath(st.route)
 	switch {
 	case reply && auto:
 		st.agent = AutoReplyAgent
@@ -54,7 +57,7 @@ func (s *Server) authorize(path, header string, st *callState) *apperr.Error {
 	case reply && api:
 		return apperr.Forbidden("AUTOREPLY_TOKEN_REQUIRED", "this route only takes the autoreply token")
 	case auto:
-		return apperr.Forbidden("AUTOREPLY_TOKEN_NOT_ALLOWED", "the autoreply token is only accepted on POST /auto/reply")
+		return apperr.Forbidden("AUTOREPLY_TOKEN_NOT_ALLOWED", "the autoreply token is only accepted on POST /auto/reply and POST /auto/follow-up")
 	case api:
 		// The name is the mode's: a call with the API token never records under it.
 		if strings.EqualFold(st.agent, AutoReplyAgent) {
@@ -63,6 +66,11 @@ func (s *Server) authorize(path, header string, st *callState) *apperr.Error {
 		return nil
 	}
 	return apperr.New("UNAUTHORIZED", http.StatusUnauthorized, "missing or invalid token")
+}
+
+// isAutoTokenPath reports whether path is a route of the autoreply token.
+func isAutoTokenPath(path string) bool {
+	return path == autoReplyPath || path == followUpPath
 }
 
 func errAutoReplyDisabled() error {
@@ -114,6 +122,35 @@ func (s *Server) autoReply(_ http.ResponseWriter, r *http.Request) (any, error) 
 	return map[string]any{"sendId": sendID, "etaMs": etaMs}, nil
 }
 
+func (s *Server) autoFollowUp(_ http.ResponseWriter, r *http.Request) (any, error) {
+	obj, err := bodyRecord(r)
+	if err != nil {
+		return nil, err
+	}
+	for key := range obj {
+		if key != "chatJid" && key != "text" {
+			return nil, validation(`unknown field "` + key + `": a follow-up only takes "chatJid" and "text"`)
+		}
+	}
+	var in domain.FollowUpInput
+	if in.ChatJID, err = requireString(obj, "chatJid"); err != nil {
+		return nil, err
+	}
+	text, ok := obj["text"].(string)
+	if !ok {
+		return nil, validation(`"text" is required and must be a string`)
+	}
+	in.Text = text
+	if s.deps.AutoReply == nil {
+		return nil, errAutoReplyDisabled()
+	}
+	sendID, etaMs, err := s.deps.AutoReply.FollowUp(r.Context(), in)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sendId": sendID, "etaMs": etaMs}, nil
+}
+
 func (s *Server) autoStatus(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if s.deps.AutoReply == nil {
 		return nil, errAutoReplyDisabled()
@@ -127,6 +164,14 @@ func (s *Server) autoStatus(_ http.ResponseWriter, r *http.Request) (any, error)
 		return nil, err
 	}
 	return autoStatusView{AutoReplyStatus: st, Chat: view}, nil
+}
+
+// autoChats is GET /auto/chats: the chats the mode is looking after, for the dashboard.
+func (s *Server) autoChats(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if s.deps.AutoReply == nil {
+		return nil, errAutoReplyDisabled()
+	}
+	return s.deps.AutoReply.Chats(r.Context())
 }
 
 // autoSwitch is POST /auto/pause and /auto/resume; both answer GET /auto.

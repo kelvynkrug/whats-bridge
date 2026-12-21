@@ -228,6 +228,11 @@ with the mode on.
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages to that chat per hour, also counted in the limits above |
 | `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | how long your `/admin` message can release a reply |
 | `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS` | `24` | a released reply only goes to someone who wrote and was answered by the mode in this time |
+| `WA_AUTOREPLY_FOLLOWUP_ENABLED` | `false` | turns on follow-ups (`POST /auto/follow-up`), on top of `WA_AUTOREPLY_ENABLED` |
+| `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | follow-ups in the last 24 hours, also counted in the limits above |
+| `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this time |
+| `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | a follow-up only goes to someone who wrote in this time |
+| `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` | `2` | follow-ups in a row to the same chat without the person writing back |
 
 These limits are separate from the gate's: replies do not count in `WA_SENDS_PER_HOUR` and
 `WA_SENDS_PER_DAY`, and the gate's sends do not count in these. Everything else of the gate
@@ -271,6 +276,22 @@ message stays valid for another try. The approval is spent only together with th
 itself, so a restart in the middle never burns it. `whats-bridge auto status` shows how many replies `/admin` released
 in the last hour.
 
+**Follow-ups.** With `WA_AUTOREPLY_FOLLOWUP_ENABLED=true` too (and a restart), the program
+can also write again to someone who went quiet, through `POST /auto/follow-up`
+([ADR 0014](adr/0014-follow-up-messages-in-the-autoreply-mode.md)): a lead that did not
+answer for days, a date the person asked to be called back on. The program decides when;
+the daemon only lets it through to a person who wrote to the account in the last
+`WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS`, was answered (by the mode or by you) and did not write
+after that answer, never to your own chat, at most once per chat in
+`WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` and `WA_AUTOREPLY_FOLLOWUP_PER_DAY` in all, and
+at most `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` (2) in a row while the person does not write
+back (`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`; a reaction does not count as writing back).
+Pauses, takeover, the blocklist and the mode's limits apply as to a reply. In quiet hours it
+is refused with `AUTOREPLY_FOLLOWUP_QUIET_HOURS` and how long until they end, so the program
+can try again later. `whats-bridge auto status` shows the follow-ups of the last hour and
+day and how many were refused. Messages nobody asked for are what most often gets an
+account restricted: keep the limits low.
+
 **Taking over a chat.** Answer from the phone (or the dashboard, or any agent through the
 gate) and the mode stays out of that chat for `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES`, counted
 from your last message there. Nothing to switch: the daemon tells its own replies from
@@ -299,7 +320,19 @@ never sent later: after `auto on`, the program has to ask again.
 Resuming a chat also ends a takeover. The commands use the API token and talk to the
 running daemon (`GET /auto`, `POST /auto/pause`, `POST /auto/resume` and
 `POST /auto/chats/:jid/pause|resume` in [`http-api.md`](http-api.md#autoreply)). To turn
-the mode off for good, remove `WA_AUTOREPLY_ENABLED` and restart.
+the mode off for good, remove `WA_AUTOREPLY_ENABLED` and restart. To stop only the
+follow-ups, remove `WA_AUTOREPLY_FOLLOWUP_ENABLED` and restart; `auto off` stops them with
+the rest of the mode.
+
+**On the dashboard.** With the mode enabled, the dashboard has an "Automatic replies"
+section: the switch of the whole mode (turning it off asks first, like `auto off`), the
+replies and chats of the last 24 hours, the consultations to you, and each chat the mode is
+looking after with its latest messages, its state and a switch for that chat (like
+`auto pause -chat` and `auto resume -chat`, with no time limit). Turning a chat taken over
+back on ends the takeover. "Waiting for you" is a chat with a consultation (`consultForChat`)
+you did not answer with `/admin` yet; a consultation the program closes another way stays
+open there until `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS` pass. Data from `GET /auto` and
+`GET /auto/chats`.
 
 **Automatic pause.** When at least 5 replies started in the last 10 minutes and more than
 20% of them failed to send, the mode pauses itself, writes an `autoreply.paused` audit event
