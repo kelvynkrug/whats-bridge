@@ -267,6 +267,9 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 			c.log.Debug("read receipt from another device", "chat", e.Chat.String(), "device", e.Sender.Device, "type", string(e.Type), "messages", len(e.MessageIDs))
 			c.mirrorRead(ctx, cl, e.Chat, e.Timestamp)
 		}
+		c.saveReceipt(e)
+	case *events.MediaRetry:
+		c.onMediaRetry(e)
 	case *events.MarkChatAsRead:
 		// The chat list action carries the last message it covers; a replayed action from a
 		// full sync must not read what arrived after it.
@@ -314,8 +317,12 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 		if e.Name != nil {
 			c.nameGroup(e.JID.ToNonAD().String(), e.Name.Name)
 		}
+		if e.Ephemeral != nil {
+			c.setTimer(e.JID.ToNonAD().String(), e.Ephemeral.DisappearingTimer, e.Timestamp)
+		}
 	case *events.JoinedGroup:
 		c.nameGroup(e.JID.ToNonAD().String(), e.Name)
+		c.setTimer(e.JID.ToNonAD().String(), e.DisappearingTimer, c.now())
 	case *events.NotifyAccountReachoutTimelock:
 		c.setReachout(e.IsActive, e.TimeEnforcementEnds.Time)
 	}

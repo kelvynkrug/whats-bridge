@@ -19,6 +19,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 
 	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
@@ -63,6 +64,10 @@ type Store interface {
 	ReplaceGroupParticipants(groupJID string, participants []domain.GroupParticipant, now int64) error
 	ListGroupParticipants(groupJID string) ([]domain.GroupParticipant, error)
 	GroupParticipantsSyncedAt(groupJID string) (*int64, error)
+	SaveReceipt(messageIDs []string, read bool, at int64) error
+	SetChatTimer(chatJID string, seconds uint32, setAt int64) error
+	ChatTimer(chatJID, other string) (seconds uint32, setAt int64, err error)
+	OldestMessage(chatJID string) (*domain.StoredMessage, error)
 }
 
 // Deps are the dependencies of a Conn.
@@ -126,6 +131,13 @@ type Conn struct {
 	quotaKnown       bool
 	reachoutActive   bool
 	reachoutEnds     time.Time
+	// mediaRetries are the media waiting for the phone to upload them again, by message id.
+	mediaRetries map[types.MessageID]chan *events.MediaRetry
+	// historyWait is the history request waiting for the phone's answer, or nil.
+	historyWait *historyWait
+
+	mediaRetryTimeout time.Duration
+	historyTimeout    time.Duration
 }
 
 // New builds a connection. Nothing touches the session or the network until Connect.
@@ -161,6 +173,10 @@ func New(deps Deps) *Conn {
 		now:         time.Now,
 		bg:          bg,
 		cancel:      cancel,
+
+		mediaRetries:      map[types.MessageID]chan *events.MediaRetry{},
+		mediaRetryTimeout: mediaRetryTimeout,
+		historyTimeout:    historyTimeout,
 	}
 	c.state = domain.SessionState{State: domain.SessionConnecting, Since: c.nowMs()}
 	return c

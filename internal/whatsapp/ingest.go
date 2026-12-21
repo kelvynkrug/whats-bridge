@@ -84,6 +84,7 @@ func (c *Conn) ingest(ctx context.Context, cl waClient, evt *events.Message, sou
 	if source == sourceHistory {
 		return true, nil
 	}
+	c.learnTimer(chat, evt)
 	c.log.Debug("message received", "chat", stored.ChatJID, "type", stored.Type)
 	c.notify(*stored)
 	return true, nil
@@ -338,7 +339,8 @@ func (c *Conn) updateChatAndContact(m domain.StoredMessage, senderPhone *string,
 }
 
 // importHistory imports the history the phone sends right after pairing, only the last
-// historyDays days (the phone already limits it through RecentSyncDaysLimit). History is
+// historyDays days (the phone already limits it through RecentSyncDaysLimit), and the older
+// messages FetchHistory asked for, which have no limit of days. History is
 // not new mail: no unread, no overwrite, no OnMessage. It also names the chats.
 //
 // A store failure does not stop the import, but the result is false so the event handler
@@ -349,10 +351,16 @@ func (c *Conn) importHistory(ctx context.Context, cl waClient, hs *events.Histor
 		return true
 	}
 	c.storePushNames(ctx, cl, hs.Data.GetPushnames())
-	if c.historyDays <= 0 {
+	onDemand := hs.Data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND
+	c.historyTimers(ctx, cl, hs.Data.GetConversations())
+	if c.historyDays <= 0 && !onDemand {
 		return true
 	}
 	cutoff := c.nowMs() - int64(c.historyDays)*dayMs
+	if onDemand {
+		cutoff = 0
+	}
+	chats := map[string]int{}
 	var own types.JID
 	if cl != nil {
 		own = cl.OwnJID()
@@ -367,6 +375,7 @@ func (c *Conn) importHistory(ctx context.Context, cl waClient, hs *events.Histor
 		if waproto.IsBroadcastJID(chat.String()) {
 			continue
 		}
+		added := 0
 		for _, hm := range conv.GetMessages() {
 			wm := hm.GetMessage()
 			if wm == nil {
@@ -385,13 +394,15 @@ func (c *Conn) importHistory(ctx context.Context, cl waClient, hs *events.Histor
 			}
 			if ok {
 				imported++
+				added++
 			}
 		}
+		jid := c.canonicalChat(ctx, cl, chat).String()
+		chats[jid] += added
 		name := strings.TrimSpace(conv.GetName())
 		if name == "" || int64(conv.GetConversationTimestamp())*1000 < cutoff {
 			continue
 		}
-		jid := c.canonicalChat(ctx, cl, chat).String()
 		if err := c.store.UpsertChat(domain.ChatSummary{JID: jid, Name: &name, IsGroup: isGroupJID(jid)}); err != nil {
 			c.log.Warn("failed to name chat from history", "error", err)
 			failed++
@@ -401,6 +412,9 @@ func (c *Conn) importHistory(ctx context.Context, cl waClient, hs *events.Histor
 		"days", c.historyDays, "syncType", hs.Data.GetSyncType().String(), "progress", hs.Data.GetProgress())
 	if imported > 0 {
 		c.fillSenderNames()
+	}
+	if onDemand {
+		c.historyArrived(hs.Notification.GetPeerDataRequestSessionID(), chats)
 	}
 	if failed > 0 {
 		c.log.Error("part of the WhatsApp history was not stored", "failed", failed)

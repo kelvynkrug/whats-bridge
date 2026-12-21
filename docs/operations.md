@@ -378,8 +378,9 @@ scan quickly, or keep the dashboard open, which refreshes the code on its own.
 **Transcription fails.** `wa_media` returns the file path with an error such as a missing
 whisper model or an ffmpeg failure. `doctor` tells you which binary or model is missing.
 
-**Media expired.** WhatsApp servers discard old media. If the file was never downloaded,
-it cannot be recovered.
+**Media expired.** WhatsApp servers discard old media. The daemon then asks the phone to
+upload the file again and waits up to 30 seconds. If it still answers `MEDIA_EXPIRED`, check
+that the phone is on, online and still has the file, and try again.
 
 ## Remote dashboard access
 

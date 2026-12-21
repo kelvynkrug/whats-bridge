@@ -51,7 +51,9 @@ func (c *Conn) storeGroup(info *types.GroupInfo, now int64) (named, withMembers 
 			withMembers = true
 		}
 	}
-	return c.nameGroup(jid, info.Name), withMembers
+	named = c.nameGroup(jid, info.Name)
+	c.setTimer(jid, info.DisappearingTimer, time.UnixMilli(now))
+	return named, withMembers
 }
 
 // nameGroup sets a group's chat name without touching its counters.

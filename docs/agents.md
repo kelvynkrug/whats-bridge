@@ -39,7 +39,7 @@ The confirmation gate is the second line of defense: even if an injected instruc
 convinced you to try a send, it cannot produce the human approval that the confirm step
 requires.
 
-## The 17 tools
+## The 18 tools
 
 | Tool | Purpose | Input | Do not use it to |
 |---|---|---|---|
@@ -57,6 +57,7 @@ requires.
 | `wa_delete_message` | delete one of the human's own messages for everyone, in two modes | draft: `message_id`; confirm: `confirm_token` | delete someone else's message or one older than 2 days |
 | `wa_cancel` | abort a send in progress or discard a draft | `send_id` or `confirm_token` | undo a send that already finished |
 | `wa_mark_read` | mark a chat as read | `jid` | peek quietly (read receipts are visible to the sender) |
+| `wa_fetch_history` | ask the phone for messages older than the ones the daemon has | `chat` (JID), `count?` (max 50) | copy whole chats in a loop, or go back further than the human asked |
 | `wa_react` | react to a message with an emoji | `message_id`, `emoji` | react when you were not asked to; a blocked chat answers `BLOCKED` |
 | `wa_set_profile` | change this account's name, about text or photo, in two modes | draft: `name?`, `about?`, `photo_path?` (a JPEG); confirm: `confirm_token` | change the profile without the human approving the preview |
 | `wa_usage` | usage metrics (calls, sends, errors) | `window_ms?` | make decisions; it is for diagnostics |
@@ -151,6 +152,9 @@ When reading, `editedAt` marks an edited message (`text` already holds the new t
 `deletedAt` marks a message deleted for everyone (it comes without text or media). This
 applies to edits and deletes made by other people too. The original content of a deleted
 message is gone; do not try to recover it.
+
+The human's own messages in a direct chat may have `deliveredAt` and `readAt`. No `readAt`
+does not mean the person did not read it: read receipts can be off. Never say so as a fact.
 
 ## Mentioning someone in a group
 
@@ -283,6 +287,9 @@ Errors come as `{ error: { code, message, detail? } }`.
 | `DRAFT_ALREADY_PENDING` | there is already an active draft for this chat. If you created it, discard it with `wa_cancel({ confirm_token })` using the token you received and draft again. Otherwise the token is not returned: ask the human to approve or discard it on the dashboard, or wait for it to expire. |
 | `DRAFT_NOT_FOUND` | token unknown, expired or already used. Draft again and show the new preview. |
 | `NOT_FOUND` | `to` matched no known contact or group. For a new number use the full JID (`<country code><number>@s.whatsapp.net`) and expect `NEVER_CONTACTED`. |
+| `NOT_ON_WHATSAPP` | the number has no WhatsApp account. Check the number with the human; do not try variations of it. |
+| `HISTORY_NO_MESSAGES` | the daemon has no message of this chat, so it cannot ask for older ones. Tell the human. |
+| `HISTORY_BUSY` | another history request is running. Wait a minute and try once more. |
 | `QUOTE_NOT_FOUND` / `QUOTE_WRONG_CHAT` | the quoted message does not exist or belongs to another chat. Use an `id` from `wa_read_messages` of the same chat. |
 | `MENTION_NOT_IN_GROUP` | the person is not a group member. Check `wa_group_participants` and ask the human. |
 | `MENTION_AMBIGUOUS` | more than one member matched. Ask the human, using the candidates in `detail`. |
@@ -306,7 +313,7 @@ Media errors are not HTTP errors: `wa_media` answers normally and the problem is
 
 | `error` starts with | What to do |
 |---|---|
-| `MEDIA_EXPIRED` | WhatsApp servers already discarded the file. It cannot be recovered. |
+| `MEDIA_EXPIRED` | WhatsApp servers discarded the file and the phone did not upload it again. Ask the human to check that the phone is on and online, then try once more; if it repeats, the file is gone. |
 | `RAW_UNAVAILABLE` | the daemon does not have the original message (older than the history it received). It cannot be downloaded. |
 | `PRUNED` | the local file was removed by retention, but `transcript` is still valid. For images and video the daemon tries to download again. |
 | `DOWNLOAD_FAILED` | network failure. Try once more; if it repeats, tell the human. |

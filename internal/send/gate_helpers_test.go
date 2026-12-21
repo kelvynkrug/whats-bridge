@@ -37,9 +37,15 @@ type fakeConn struct {
 	lids         map[string]string
 	// pnForLID, when set, answers OtherAddress for a LID before the reverse of lids, to
 	// build a mapping that is not symmetric.
-	pnForLID    map[string]string
-	sendErr     error
-	profileErr  error
+	pnForLID   map[string]string
+	sendErr    error
+	profileErr error
+	// lookups answers LookupPhone by JID; a number left out is registered as it is.
+	lookups   map[string]domain.PhoneLookup
+	lookupErr error
+	// onLookup, when set, runs before LookupPhone answers.
+	onLookup    func(ctx context.Context)
+	lookedUp    []string
 	profileFail string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
@@ -150,6 +156,22 @@ func (f *fakeConn) CanonicalChat(_ context.Context, jid string) string {
 		return lid
 	}
 	return jid
+}
+
+func (f *fakeConn) LookupPhone(ctx context.Context, jid string) (domain.PhoneLookup, error) {
+	if f.onLookup != nil {
+		f.onLookup(ctx)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lookedUp = append(f.lookedUp, jid)
+	if f.lookupErr != nil {
+		return domain.PhoneLookup{}, f.lookupErr
+	}
+	if l, ok := f.lookups[jid]; ok {
+		return l, nil
+	}
+	return domain.PhoneLookup{Registered: true, JID: jid}, nil
 }
 
 func (f *fakeConn) ReachoutBlocked() (bool, *int64) {

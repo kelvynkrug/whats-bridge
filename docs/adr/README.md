@@ -21,6 +21,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0012](0012-change-the-profile-behind-the-gate.md) | Change the profile behind the gate | Accepted |
 | [0013](0013-autoreply-mode-for-a-trusted-executor.md) | Autoreply mode for a trusted executor | Accepted |
 | [0014](0014-follow-up-messages-in-the-autoreply-mode.md) | Follow-up messages in the autoreply mode | Accepted |
+| [0015](0015-ask-the-phone-for-what-the-daemon-lacks.md) | Ask the phone for what the daemon lacks | Accepted |
 
 ## Adding a record
 

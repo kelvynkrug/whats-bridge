@@ -35,6 +35,19 @@ type fakeStore struct {
 	syncedAt     map[string]int64
 	media        map[string]domain.MediaFiles
 	failInsert   error
+	receipts     []savedReceipt
+	timers       map[string]chatTimer
+}
+
+type savedReceipt struct {
+	ids  []string
+	read bool
+	at   int64
+}
+
+type chatTimer struct {
+	seconds uint32
+	setAt   int64
 }
 
 func newFakeStore() *fakeStore {
@@ -46,7 +59,47 @@ func newFakeStore() *fakeStore {
 		participants: map[string][]domain.GroupParticipant{},
 		syncedAt:     map[string]int64{},
 		media:        map[string]domain.MediaFiles{},
+		timers:       map[string]chatTimer{},
 	}
+}
+
+func (s *fakeStore) SaveReceipt(ids []string, read bool, at int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.receipts = append(s.receipts, savedReceipt{ids: ids, read: read, at: at})
+	return nil
+}
+
+func (s *fakeStore) SetChatTimer(chatJID string, seconds uint32, setAt int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.timers[chatJID].setAt <= setAt {
+		s.timers[chatJID] = chatTimer{seconds: seconds, setAt: setAt}
+	}
+	return nil
+}
+
+func (s *fakeStore) ChatTimer(chatJID, other string) (uint32, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.timers[chatJID]
+	if o := s.timers[other]; o.setAt > t.setAt {
+		t = o
+	}
+	return t.seconds, t.setAt, nil
+}
+
+func (s *fakeStore) OldestMessage(chatJID string) (*domain.StoredMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var oldest *domain.StoredMessage
+	for _, m := range s.messages {
+		if m.ChatJID == chatJID && (oldest == nil || m.TS < oldest.TS) {
+			cp := *m
+			oldest = &cp
+		}
+	}
+	return oldest, nil
 }
 
 func (s *fakeStore) InsertMessageIfNew(m domain.StoredMessage, rawJSON string) (bool, error) {
@@ -461,6 +514,35 @@ type fakeClient struct {
 	downloaded  whatsmeow.DownloadableMessage
 	downloadDL  time.Time
 	handler     whatsmeow.EventHandlerWithSuccessStatus
+	// expiredPath is a direct path whose download answers 410.
+	expiredPath string
+	// onRetry and onHistory answer the requests made to the phone, when set.
+	onRetry   func(info *types.MessageInfo, mediaKey []byte)
+	onHistory func(oldest *types.MessageInfo, count int)
+	onWhats   []types.IsOnWhatsAppResponse
+}
+
+func (f *fakeClient) SendMediaRetryReceipt(_ context.Context, info *types.MessageInfo, mediaKey []byte) error {
+	f.record("retry " + info.ID + " " + info.Chat.String())
+	if f.onRetry != nil {
+		f.onRetry(info, mediaKey)
+	}
+	return nil
+}
+
+func (f *fakeClient) GenerateMessageID() types.MessageID { return "request" }
+
+func (f *fakeClient) RequestHistory(_ context.Context, _ types.MessageID, oldest *types.MessageInfo, count int) error {
+	f.record(fmt.Sprintf("history %s %s %d", oldest.ID, oldest.Chat, count))
+	if f.onHistory != nil {
+		f.onHistory(oldest, count)
+	}
+	return nil
+}
+
+func (f *fakeClient) IsOnWhatsApp(_ context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error) {
+	f.record("onwhatsapp " + strings.Join(phones, ","))
+	return f.onWhats, nil
 }
 
 func newFakeClient(name string) *fakeClient {
@@ -614,6 +696,9 @@ func (f *fakeClient) Download(ctx context.Context, msg whatsmeow.DownloadableMes
 	f.downloadDL, _ = ctx.Deadline()
 	f.mu.Unlock()
 	f.record("download")
+	if f.expiredPath != "" && msg.GetDirectPath() == f.expiredPath {
+		return nil, fmt.Errorf("download: %w", whatsmeow.ErrMediaDownloadFailedWith410)
+	}
 	return []byte("bytes"), nil
 }
 

@@ -66,9 +66,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GET /auto/chats` fails. The counts cover every chat, and only the newest 100 are read in
   full; migration 10 also indexes `autoreply_messages(ts)` and `autoreply_consults(created_at)`
   for it.
+- `deliveredAt` and `readAt` on the account's own messages of direct chats, in
+  `GET /messages` and `wa_read_messages` (schema migration 11).
+- `wa_fetch_history` and `POST /chats/:jid/history`: ask the phone for messages older than
+  the ones the daemon has (ADR 0015).
+- Media that expired on the WhatsApp servers is asked from the phone again before
+  `wa_media` answers `MEDIA_EXPIRED` (ADR 0015).
+- A draft to a number never contacted checks that it is on WhatsApp (`NOT_ON_WHATSAPP`) and
+  uses the address WhatsApp gives, which fixes Brazilian numbers typed with or without the
+  ninth digit.
 
 ### Changed
 
+- Messages sent to a chat with disappearing messages on now disappear too, like the ones
+  sent from the phone.
 - Sends go out one at a time, with a random wait of 60 to 90 seconds before a send to
   someone other than the last recipient (`WA_SEND_GAP_MIN_SECONDS`,
   `WA_SEND_GAP_MAX_SECONDS`).

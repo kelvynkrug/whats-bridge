@@ -100,12 +100,15 @@ versions; do not parse it. `detail` is present only for some codes.
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
 | `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown `sendId`, or unknown route |
+| `NOT_ON_WHATSAPP` | 404 | `/send/draft` | the number was never contacted and WhatsApp says it has no account |
+| `HISTORY_NO_MESSAGES` | 404 | `/chats/:jid/history` | the daemon has no message of the chat to start from |
 | `DRAFT_NOT_FOUND` | 404 | confirms, discards | token unknown, already used, discarded or expired; or dashboard draft id unknown |
 | `QUOTE_NOT_FOUND` | 404 | `/send/draft` | `quoteMessageId` does not exist |
 | `MEDIA_NOT_FOUND` | 404 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` does not exist or is not readable |
 | `MENTION_NOT_IN_GROUP` | 404 | `/send/draft` | a mention did not match any group member. `detail.groupMembers` is the member count |
 | `AMBIGUOUS_CONTACT` | 409 | `/send/draft` | `to` matched several contacts with close scores. `detail.candidates` lists them (`ContactMatch[]`) |
 | `DRAFT_ALREADY_PENDING` | 409 | drafts | the chat already has an active draft. `detail.draftId` is its opaque id (the same as in `GET /gate`), never the confirm token |
+| `HISTORY_BUSY` | 409 | `/chats/:jid/history` | another history request is still waiting for the phone |
 | `QUOTE_WRONG_CHAT` | 409 | `/send/draft` | the quoted message belongs to another chat |
 | `MENTION_AMBIGUOUS` | 409 | `/send/draft` | a mention matched several members. `detail.candidates` lists up to 8 |
 | `NOT_PAIRING` | 409 | `/session/pair-code` | no pairing round is showing a QR code yet; start one with `POST /session/pair` or wait for the QR |
@@ -135,7 +138,7 @@ problem is in `MediaArtifact.error`:
 
 | `error` starts with | Meaning |
 |---|---|
-| `MEDIA_EXPIRED` | WhatsApp servers no longer have the file |
+| `MEDIA_EXPIRED` | WhatsApp servers no longer have the file, and the phone did not upload it again when asked (it is off, or no longer has it). A later call asks again |
 | `RAW_UNAVAILABLE` | the daemon does not have the original message (older than the history window) |
 | `UNSUPPORTED_MEDIA_TYPE` | the message has no downloadable media |
 | `DOWNLOAD_FAILED` | network failure while downloading |
@@ -169,6 +172,7 @@ problem is in `MediaArtifact.error`:
 | POST | `/send/delete/draft` | `{ messageId }` | `SendDraft` with `action: "delete"` |
 | POST | `/send/delete/confirm` | `{ confirmToken }` | `{ action: "delete", messageId, chatJid }` |
 | POST | `/chats/:jid/read` | | `{ ok: true }` |
+| POST | `/chats/:jid/history` | `{ count? }` | `HistoryFetch` |
 | POST | `/messages/:id/react` | `{ emoji }` | `{ ok: true }` |
 | GET | `/metrics/summary` | `?window=86400000` | `MetricsSummary` |
 | GET | `/metrics/calls` | `?limit=100&errors=false&window=86400000` | `{ calls: CallRecord[] }` |
@@ -367,6 +371,12 @@ only messages at or after that timestamp.
 `poll`, `reaction` or `unknown`. `mediaState` is `none`, `pending`, `ready`, `failed` or
 `expired`. A message with `hasMedia: true` does not carry the file; call
 `POST /media/:messageId`.
+
+The account's own messages in a direct chat also carry `deliveredAt` and `readAt` (epoch
+ms) once the other phone received and read them. They are omitted while unknown, on
+messages from other people and in groups, where each member has a receipt of their own.
+`readAt` needs read receipts on for both sides, so its absence does not prove that the
+message was not read. Receipts that arrived before schema migration 11 were not kept.
 
 ### GET /search
 
@@ -645,6 +655,24 @@ the one active draft per chat do. The time window is checked again at confirm.
 ### POST /chats/:jid/read
 
 Marks a chat as read. Response: `{ "ok": true }`.
+
+### POST /chats/:jid/history
+
+Asks the phone for messages older than the oldest one stored in the chat, and waits up to
+45 seconds for them. `count` is optional, from 1 to 50 (default 50).
+
+```json
+{ "chatJid": "123456789012345@lid", "complete": true, "imported": 50, "oldestAt": 1755400000000 }
+```
+
+- `complete: false` means that the phone did not answer in time. Its answer is still stored
+  if it arrives later.
+- `complete: true` with `imported: 0` means that the phone sent nothing new.
+- The messages are read with `GET /messages`. They do not count as unread, do not reach
+  `/events` and are not limited by `WA_HISTORY_DAYS`. Message retention
+  (`WA_RETENTION_MESSAGES_DAYS`), when on, still deletes the ones older than its limit.
+- One request runs at a time (`409 HISTORY_BUSY`). A chat without any stored message is
+  `404 HISTORY_NO_MESSAGES`.
 
 ### POST /messages/:id/react
 

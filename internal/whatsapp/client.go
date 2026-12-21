@@ -60,6 +60,13 @@ type waClient interface {
 	Download(ctx context.Context, msg whatsmeow.DownloadableMessage) ([]byte, error)
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	GetJoinedGroups(ctx context.Context) ([]*types.GroupInfo, error)
+	// SendMediaRetryReceipt asks the phone to upload the media of a message again.
+	SendMediaRetryReceipt(ctx context.Context, message *types.MessageInfo, mediaKey []byte) error
+	IsOnWhatsApp(ctx context.Context, phones []string) ([]types.IsOnWhatsAppResponse, error)
+	GenerateMessageID() types.MessageID
+	// RequestHistory asks the phone, in a message with the given id, for up to count
+	// messages older than oldest, which come back in an ON_DEMAND HistorySync event.
+	RequestHistory(ctx context.Context, id types.MessageID, oldest *types.MessageInfo, count int) error
 
 	// HasSession reports whether the device store holds a paired account.
 	HasSession() bool
@@ -112,6 +119,16 @@ func (r *realClient) SetPushName(ctx context.Context, name string) error {
 	}
 	r.Store.PushName = name
 	return r.Store.Save(ctx)
+}
+
+func (r *realClient) RequestHistory(ctx context.Context, id types.MessageID, oldest *types.MessageInfo, count int) error {
+	own := r.OwnJID()
+	if own.IsEmpty() {
+		return whatsmeow.ErrNotLoggedIn
+	}
+	_, err := r.SendMessage(ctx, own.ToNonAD(), r.BuildHistorySyncRequest(oldest, count),
+		whatsmeow.SendRequestExtra{ID: id, Peer: true})
+	return err
 }
 
 func (r *realClient) OwnJID() types.JID {

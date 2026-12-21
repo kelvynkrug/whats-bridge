@@ -74,7 +74,10 @@ func (*stubWA) PairCode(context.Context, string) (string, error) {
 func (*stubWA) GetGroupParticipants(context.Context, string, bool, time.Duration) ([]domain.GroupParticipant, error) {
 	return nil, nil
 }
-func (*stubWA) MarkRead(context.Context, string) error              { return nil }
+func (*stubWA) MarkRead(context.Context, string) error { return nil }
+func (*stubWA) FetchHistory(_ context.Context, jid string, count int) (domain.HistoryFetch, error) {
+	return domain.HistoryFetch{ChatJID: jid, Complete: true, Imported: count}, nil
+}
 func (*stubWA) React(context.Context, string, string, string) error { return nil }
 
 // stubStore returns nil slices everywhere, to prove they encode as [].
@@ -769,6 +772,21 @@ func TestSessionPairCode(t *testing.T) {
 	rec = call(t, s, "POST", "/session/pair-code", `{"phone":"5511999998888"}`)
 	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "NOT_PAIRING") {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFetchHistoryRoute(t *testing.T) {
+	s := newTestServer(t, func(d *Deps) { d.WhatsApp = &stubWA{} })
+	for body, count := range map[string]string{``: "50", `{}`: "50", `{"count":20}`: "20"} {
+		rec := call(t, s, "POST", "/chats/1@lid/history", body)
+		if want := `{"chatJid":"1@lid","complete":true,"imported":` + count + `,"oldestAt":null}`; rec.Code != 200 || rec.Body.String() != want {
+			t.Errorf("body %q: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	for _, body := range []string{`{"count":0}`, `{"count":51}`, `{"count":1.5}`, `{"count":"10"}`} {
+		if rec := call(t, s, "POST", "/chats/1@lid/history", body); rec.Code != 400 {
+			t.Errorf("body %q: %d %s", body, rec.Code, rec.Body.String())
+		}
 	}
 }
 

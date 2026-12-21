@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/logx"
 	"github.com/kelvynkrug/whats-bridge/internal/media"
 	"github.com/kelvynkrug/whats-bridge/internal/store"
+	"github.com/kelvynkrug/whats-bridge/internal/whatsapp"
 )
 
 // handlerFunc is a route handler: it returns the JSON body or an error.
@@ -65,6 +67,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/instances", s.instances)
 	handle("POST", "/send/cancel", s.cancelSend)
 	handle("POST", "/chats/:jid/read", s.markRead)
+	handle("POST", "/chats/:jid/history", s.fetchHistory)
 	handle("POST", "/messages/:id/react", s.react)
 	handle("GET", "/metrics/summary", s.metricsSummary)
 	handle("GET", "/metrics/calls", s.metricsCalls)
@@ -637,6 +640,29 @@ func (s *Server) markRead(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// fetchHistory asks the phone for messages older than the oldest one stored in a chat.
+func (s *Server) fetchHistory(_ http.ResponseWriter, r *http.Request) (any, error) {
+	b, err := readBody(r)
+	if err != nil {
+		return nil, err
+	}
+	count := whatsapp.MaxHistoryFetch
+	if b.Present {
+		obj, err := asRecord(b, "body")
+		if err != nil {
+			return nil, err
+		}
+		if raw, ok := obj["count"]; ok && raw != nil {
+			n, ok := raw.(float64)
+			if !ok || n != math.Trunc(n) || n < 1 || n > whatsapp.MaxHistoryFetch {
+				return nil, validation(`"count" must be a whole number from 1 to 50`)
+			}
+			count = int(n)
+		}
+	}
+	return s.deps.WhatsApp.FetchHistory(r.Context(), r.PathValue("jid"), count)
 }
 
 // react resolves the chat of the message from the store and reacts with an emoji.

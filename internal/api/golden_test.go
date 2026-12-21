@@ -304,6 +304,11 @@ func (f goldenWA) MarkRead(_ context.Context, jid string) error {
 	return f.r.result(f.r.take("wa", "markRead", jid), nil)
 }
 
+func (f goldenWA) FetchHistory(context.Context, string, int) (domain.HistoryFetch, error) {
+	f.r.t.Error("the golden calls never ask for history")
+	return domain.HistoryFetch{}, nil
+}
+
 func (f goldenWA) React(_ context.Context, chat, id, emoji string) error {
 	return f.r.result(f.r.take("wa", "react", chat, id, emoji), nil)
 }

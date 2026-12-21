@@ -203,6 +203,7 @@ Each group is covered in detail in [`docs/installation.md`](docs/installation.md
 | `wa_delete_message` | Deletes one of your own messages for everyone (up to 2 days), two steps. |
 | `wa_cancel` | Aborts a send in progress or discards a pending draft. |
 | `wa_mark_read` | Marks a chat as read. |
+| `wa_fetch_history` | Asks the phone for older messages of a chat. |
 | `wa_react` | Reacts to a message with an emoji. |
 | `wa_set_profile` | Changes your profile name, about text or photo, two steps. |
 | `wa_usage` | Returns usage metrics: calls, sends and errors. |

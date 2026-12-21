@@ -58,6 +58,9 @@ const (
 	sendIDBytes = 12
 	// quotaTimeout bounds the WhatsApp new-chat quota query.
 	quotaTimeout = 10 * time.Second
+	// lookupTimeout bounds the lookup of a number never contacted. With quotaTimeout it must
+	// stay under the 30 seconds an MCP client waits for a draft.
+	lookupTimeout = 10 * time.Second
 	// opTimeout bounds each network operation of a send (one bubble, one media, an edit).
 	opTimeout = 60 * time.Second
 )
@@ -112,6 +115,8 @@ type Connection interface {
 	// OtherAddress is the other address WhatsApp knows for a person (the LID of a phone,
 	// the phone of a LID), or "" when unknown.
 	OtherAddress(ctx context.Context, jid string) string
+	// LookupPhone asks WhatsApp whether a phone JID has an account.
+	LookupPhone(ctx context.Context, phoneJID string) (domain.PhoneLookup, error)
 	// ReachoutBlocked reports whether WhatsApp restricts the account from starting
 	// conversations, and until when (epoch ms, nil when open ended).
 	ReachoutBlocked() (bool, *int64)
@@ -478,6 +483,45 @@ func (g *Gate) canonicalizeTarget(ctx context.Context, t *resolvedTarget) error 
 	return nil
 }
 
+// checkNumber asks WhatsApp about a number the account never talked to: one without an
+// account is refused, instead of a send that never arrives. WhatsApp may know the person
+// under another number (Brazilian numbers with or without the ninth digit), so t is moved
+// to that address. It returns the phone JID in use. A failed lookup does not stop the
+// draft, which still carries the NEVER_CONTACTED warning.
+func (g *Gate) checkNumber(ctx context.Context, t *resolvedTarget) (string, error) {
+	phoneJID := t.jid
+	lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	found, err := g.conn.LookupPhone(lctx, phoneJID)
+	cancel()
+	// The caller gave up: a draft created now would lock the chat with a token nobody has.
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		g.log.WarnContext(ctx, "failed to check whether a number is on WhatsApp", "error", err)
+		return phoneJID, nil
+	}
+	if !found.Registered {
+		return "", apperr.NotFound("NOT_ON_WHATSAPP", "this number does not have a WhatsApp account; check it with the human")
+	}
+	if found.JID != "" && found.JID != phoneJID {
+		phoneJID = found.JID
+		if t.lastContactAt, err = g.store.LastContactAt(phoneJID); err != nil {
+			return "", err
+		}
+		t.jid = phoneJID
+	}
+	if err := g.canonicalizeTarget(ctx, t); err != nil {
+		return "", err
+	}
+	if t.jid != phoneJID {
+		// The lookup just taught the LID: without this link every preview of the draft would
+		// show the LID instead of the number.
+		return phoneJID, g.store.UpsertContact(domain.ContactRecord{JID: t.jid, PhoneJID: domain.Ptr(phoneJID)})
+	}
+	return phoneJID, nil
+}
+
 // resolveTarget resolves "to" (a literal JID or a contact query), never picking on its
 // own when the query is ambiguous.
 func (g *Gate) resolveTarget(to string) (resolvedTarget, error) {
@@ -798,6 +842,22 @@ func (g *Gate) draft(ctx context.Context, in domain.DraftInput, agent string, au
 	g.mu.Unlock()
 	if err != nil {
 		return domain.SendDraft{}, err
+	}
+
+	if firstContact && !auto && strings.HasSuffix(jid, "@"+types.DefaultUserServer) {
+		phoneJID, err := g.checkNumber(ctx, &target)
+		if err != nil {
+			return domain.SendDraft{}, err
+		}
+		jid = target.jid
+		firstContact = target.lastContactAt == nil
+		if block, err = g.IsBlocked(ctx, phoneJID, jid); err != nil {
+			return domain.SendDraft{}, err
+		}
+		if block.Blocked {
+			g.auditBlocked(traceID, agent, jid, now, map[string]any{"reason": block.Reason, "stage": "draft"})
+			return domain.SendDraft{}, blockedError(block.Reason)
+		}
 	}
 
 	// The quote is checked BEFORE building the draft: quoting a message from ANOTHER chat

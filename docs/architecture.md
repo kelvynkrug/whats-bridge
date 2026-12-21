@@ -85,7 +85,7 @@ internal/
   events/               SSE hub
   status/               composition of GET /status and GET /instances
   api/                  routes, auth, error envelope, per-call metrics
-  mcp/                  stdio server, the 17 tools, redaction
+  mcp/                  stdio server, the 18 tools, redaction
   importer/             Baileys-based bridge wa.db to whats-bridge wa.db
   cli/                  setup, start, stop, restart, status, logs, token, open, pair,
                         doctor, service, import
@@ -233,7 +233,9 @@ the JSON the API produces. Three rules apply to every one of them:
 - Lists are always `[]`, never `null` (`framePaths`, `warnings`, `bubbles`,
   `mentionsPreview`, `matches`, `participants`...).
 - `editedAt` and `deletedAt` are always present on a message, `null` when not applicable.
-- No contract field uses `omitempty`. A field that can be absent in meaning is `null`.
+- No contract field uses `omitempty`. A field that can be absent in meaning is `null`. The
+  exceptions are the fields that only `GET /messages` fills: `senderPhoneJid`,
+  `deliveredAt` and `readAt`.
 
 Timestamps are epoch milliseconds. JIDs are WhatsApp addresses: `<digits>@s.whatsapp.net`
 for phone numbers, `<id>@lid` for opaque LID identities, `<id>@g.us` for groups.
@@ -257,7 +259,9 @@ for phone numbers, `<id>@lid` for opaque LID identities, `<id>@g.us` for groups.
   "mediaState": "none",               // none|pending|ready|failed|expired
   "editedAt": null,                   // last edit, epoch ms
   "deletedAt": null,                  // deleted for everyone: no text, caption or media
-  "senderPhoneJid": null              // GET /messages only, see http-api.md
+  "senderPhoneJid": "...",            // GET /messages only, see http-api.md
+  "deliveredAt": 1765400001000,       // GET /messages only, own messages in direct chats
+  "readAt": 1765400060000             // same
 }
 ```
 
@@ -539,13 +543,20 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 10. Column order and names match the original schema,
+This is the schema after migration 11. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql
 CREATE TABLE IF NOT EXISTS chats (
   jid TEXT PRIMARY KEY, name TEXT, is_group INTEGER NOT NULL DEFAULT 0,
   last_message_at INTEGER, unread_count INTEGER NOT NULL DEFAULT 0);
+
+-- migration 11: no foreign keys, a receipt may arrive before its message is stored and a
+-- disappearing messages timer (0 is off) before its chat
+CREATE TABLE IF NOT EXISTS message_receipts (
+  message_id TEXT PRIMARY KEY, delivered_at INTEGER, read_at INTEGER);
+CREATE TABLE IF NOT EXISTS chat_timers (
+  chat_jid TEXT PRIMARY KEY, seconds INTEGER NOT NULL, set_at INTEGER NOT NULL);
 
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, sender_jid TEXT, sender_name TEXT,
@@ -762,7 +773,11 @@ N-1 and expects exactly one `RATE_LIMITED`
    cannot be parsed blocks nobody and is logged as an error.
 4. `neverContacted == true` puts `NEVER_CONTACTED` in `warnings`, and confirm requires
    `acknowledge: ["NEVER_CONTACTED"]`. This is the hallucinated number and unsolicited
-   contact case, the pattern WhatsApp punishes.
+   contact case, the pattern WhatsApp punishes. For a phone number, the draft also asks
+   WhatsApp about it (10 seconds at most): one without an account is `NOT_ON_WHATSAPP`, and
+   when WhatsApp gives another address the draft moves to it and the blocklist is checked
+   again. The lookup runs after the volume limits, never for the autoreply mode, and its
+   failure does not stop the draft.
 5. Quiet hours put `QUIET_HOURS` in `warnings`, and confirm requires `urgent: true`.
 6. No bulk sending: at most **one active draft per chat**, plus volume limits checked at
    draft and again at confirm. Exceeding one is 429 `RATE_LIMITED`, never a queue, with
@@ -808,6 +823,9 @@ N-1 and expects exactly one `RATE_LIMITED`
     because the file is read into memory to upload it) are accepted. The preview shows the
     resolved absolute path, and the checks run at draft, at confirm and again on the open
     file right before it is read for the upload.
+
+A confirmed text or media follows the disappearing messages timer of its chat, as the
+phone does (`Conn.applyTimer`).
 
 The dashboard can list and discard drafts, and confirm send drafts by their opaque id,
 with the same checks as a confirm by token; see
@@ -1050,6 +1068,7 @@ original contract, with schemas declared by hand.
 | `wa_delete_message` | POST `/send/delete/draft` or `/send/delete/confirm` |
 | `wa_cancel` | POST `/send/cancel` (with `send_id`) or `/send/discard` (with `confirm_token`) |
 | `wa_mark_read` | POST `/chats/:jid/read` |
+| `wa_fetch_history` | POST `/chats/:jid/history` ([ADR 0015](adr/0015-ask-the-phone-for-what-the-daemon-lacks.md)) |
 | `wa_react` | POST `/messages/:id/react` |
 | `wa_set_profile` | POST `/profile/draft` or `/profile/confirm` ([ADR 0012](adr/0012-change-the-profile-behind-the-gate.md)) |
 | `wa_usage` | GET `/metrics/summary` |

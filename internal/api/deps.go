@@ -31,6 +31,8 @@ type WhatsApp interface {
 	GetGroupParticipants(ctx context.Context, groupJID string, refresh bool, maxAge time.Duration) ([]domain.GroupParticipant, error)
 	MarkRead(ctx context.Context, chatJID string) error
 	React(ctx context.Context, chatJID, messageID, emoji string) error
+	// FetchHistory asks the phone for older messages of a chat and waits for them.
+	FetchHistory(ctx context.Context, chatJID string, count int) (domain.HistoryFetch, error)
 }
 
 // MediaProcessor materializes media on demand. Nil options mean the processor's defaults.
