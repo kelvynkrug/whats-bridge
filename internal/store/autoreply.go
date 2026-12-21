@@ -35,12 +35,13 @@ func (s *Store) InsertAutoReplyMessage(messageID, chatJID, sendID string, ts int
 }
 
 // AutoReplyGrant is what an autoreply send records in the same transaction as its sends
-// row: the owner approval it spends and the consultation it resolves, or the client it
-// consults the owner about.
+// row: the owner approval it spends and the consultation it resolves, the client it
+// consults the owner about, or that it is a follow-up (ADR 0014).
 type AutoReplyGrant struct {
 	ApprovalMessageID string `json:"approvalMessageId,omitempty"`
 	ConsultSendID     string `json:"consultSendId,omitempty"`
 	ConsultFor        string `json:"consultFor,omitempty"`
+	FollowUp          bool   `json:"followUp,omitempty"`
 }
 
 // ErrApprovalSpent means the approval was already used, or the consultation it answers was
@@ -74,7 +75,37 @@ func recordGrant(tx *sql.Tx, g AutoReplyGrant, r SendRecord) error {
 			return err
 		}
 	}
+	if g.FollowUp {
+		if _, err := tx.Exec(`INSERT INTO autoreply_followups (send_id, chat_jid, created_at) VALUES (?, ?, ?)`,
+			r.SendID, r.ChatJID, r.StartedAt); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// followUpCounts leaves out a follow-up that delivered nothing: held back before its first
+// message, or failed on it. One that delivered a bubble counts, whatever its end.
+const followUpCounts = `NOT EXISTS (SELECT 1 FROM sends s WHERE s.send_id = f.send_id
+    AND s.stage IN ('cancelled', 'failed') AND COALESCE(s.bubbles_sent, 0) = 0)`
+
+// CountFollowUpsSince counts the follow-ups started at or after sinceMs, in chatJID only
+// when it is not empty, and returns the oldest of them.
+func (s *Store) CountFollowUpsSince(chatJID string, sinceMs int64) (int, *int64, error) {
+	var n int
+	var oldest *int64
+	err := s.r.QueryRow(`SELECT COUNT(*), MIN(f.created_at) FROM autoreply_followups f
+       WHERE f.created_at >= ? AND (? = '' OR f.chat_jid = ?) AND `+followUpCounts,
+		sinceMs, chatJID, chatJID).Scan(&n, &oldest)
+	return n, oldest, err
+}
+
+// LastOutboundMessageAt is the newest message from the account in chatJID, from the mode
+// or not, nil if none.
+func (s *Store) LastOutboundMessageAt(chatJID string) (*int64, error) {
+	var ts *int64
+	err := s.r.QueryRow(`SELECT MAX(ts) FROM messages WHERE chat_jid = ? AND from_me = 1`, chatJID).Scan(&ts)
+	return ts, err
 }
 
 // OwnerApprovalUsed reports whether the owner's approval message already released a reply.

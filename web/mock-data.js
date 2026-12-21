@@ -269,6 +269,75 @@
     });
   }
 
+  // ------------------------------------------------------- modo automático
+
+  /*
+   * O modo autoreply no mock: ?mock=1 já mostra a seção. &auto=off começa com o modo
+   * desligado e &auto=disabled simula um daemon sem WA_AUTOREPLY_ENABLED (a seção some).
+   */
+  var AUTO_PAUSE_MS = 12 * HOUR;
+  var autoMode = { paused: qs.get('auto') === 'off', changedAt: NOW - 3 * HOUR - 41 * MIN };
+  function autoChat(jid, phoneJid, name, state, lastAgo, msgs, extra) {
+    var c = { chatJid: jid, phoneJid: phoneJid, name: name, state: state, pausedUntil: null, consult: null, messages: [] };
+    var n = msgs.length;
+    msgs.forEach(function (m, i) {
+      c.messages.push({ id: jid + i, ts: NOW - lastAgo - (n - 1 - i) * MIN, from: m[0], type: m[2] || 'text', text: m[1], deleted: false });
+    });
+    c.last = { from: msgs[n - 1][0], ts: NOW - lastAgo };
+    return Object.assign(c, extra || {});
+  }
+  var autoChats = [
+    autoChat('5548900004471@s.whatsapp.net', null, 'Marina', 'on', 2 * MIN,
+      [['person', 'tem como os alunos reservarem sozinhos?'], ['bot', 'Tem sim! Cada aluno reserva pelo app, dentro das vagas da turma'], ['bot', 'Quer testar 15 dias? Te mando o link']]),
+    autoChat('200000000001932@lid', '5547900001932@s.whatsapp.net', 'Diego', 'on', 9 * MIN,
+      [['bot', 'Hoje você controla as mensalidades como?'], ['person', 'planilha e muito print de pix kkk']]),
+    autoChat('5551900000918@s.whatsapp.net', null, 'Ana Paula', 'waiting', 14 * MIN,
+      [['person', 'consegue estornar a mensalidade de dezembro?'], ['bot', 'Deixa eu ver isso aqui e já te falo']],
+      { consult: { askedAt: NOW - 13 * MIN } }),
+    autoChat('5511900000385@s.whatsapp.net', null, 'Henrique', 'takeover', 2 * HOUR + 20 * MIN,
+      [['person', 'fechado, posso pagar o anual com o cupom?'], ['you', 'Pode sim, te mando o passo a passo']],
+      { pausedUntil: NOW - 2 * HOUR - 20 * MIN + AUTO_PAUSE_MS }),
+    autoChat('5548900005108@s.whatsapp.net', null, 'Luciana', 'paused', 3 * HOUR,
+      [['person', 'somos uma arena com 6 professores'], ['bot', 'Que legal! Me passa o melhor horário pra gente conversar com calma']]),
+    autoChat('5547900006610@s.whatsapp.net', null, 'Rafael', 'on', 31 * MIN,
+      [['person', 'como libero uma vaga avulsa na quinta?'], ['bot', 'Na Agenda, toca na aula de quinta e depois em Aula avulsa']]),
+    autoChat('5541900002287@s.whatsapp.net', null, 'Beatriz', 'takeover', 6 * HOUR + 8 * MIN,
+      [['bot', 'Seu pacote renova dia 2'], ['you', 'Bia, já ajustei aqui pra você']],
+      { pausedUntil: NOW - 6 * HOUR - 8 * MIN + AUTO_PAUSE_MS }),
+    autoChat('5547900002210@s.whatsapp.net', null, null, 'on', 1 * MIN,
+      [['person', 'oi, vi o anúncio do app']])
+  ];
+  autoChats.sort(function (a, b) { return b.last.ts - a.last.ts; });
+
+  function autoStatus() {
+    return {
+      enabled: qs.get('auto') !== 'disabled', paused: autoMode.paused, pausedReason: autoMode.paused ? 'manual' : null,
+      changedAt: autoMode.changedAt, active: qs.get('auto') !== 'disabled' && !autoMode.paused,
+      limits: { perHour: 60, perDay: 300, chatMinIntervalMs: 20000, inboundWindowMs: 600000, maxChars: 1500, takeoverPauseMs: AUTO_PAUSE_MS, ownerPerHour: 20, approvalWindowMs: 1800000, approvalConversationMs: 86400000 },
+      counters: { sentLastHour: 4, sentLastDay: 31, refusedLastHour: 0, attemptsInWindow: 2, failedInWindow: 0, ownerSentLastHour: 1, approvalsUsedLastHour: 0 },
+      pausedChats: [], owner: '+55 51 ****-0000', followUp: { enabled: false, active: false, perDay: 20, chatIntervalMs: 259200000, inboundWindowMs: 2592000000, sentLastHour: 0, sentLastDay: 0, refusedLastHour: 0 },
+      chat: null
+    };
+  }
+
+  function autoList() {
+    var counts = { all: autoChats.length, on: 0, waiting: 0, takeover: 0, paused: 0 };
+    autoChats.forEach(function (c) { counts[c.state]++; });
+    return {
+      windowMs: 86400000, conversationsLastDay: 14, consults: { lastDay: 2, open: counts.waiting },
+      counts: counts, truncated: false, chats: autoChats
+    };
+  }
+
+  function autoChatSwitch(jid, pause) {
+    var c = autoChats.filter(function (x) { return x.chatJid === jid; })[0];
+    if (c) {
+      if (pause) { c.state = 'paused'; c.pausedUntil = null; }
+      else { c.state = c.consult ? 'waiting' : 'on'; c.pausedUntil = null; }
+    }
+    return { chat: { chatJid: jid, paused: pause, reason: pause ? 'manual' : null, pausedUntil: null } };
+  }
+
   // ------------------------------------------------------------- roteador
 
   function fetchMock(path, method, body, variant, state) {
@@ -336,6 +405,17 @@
         } else if (path.indexOf('/send/cancel') === 0) {
           sends = sends.filter(function (x) { return x.sendId !== (body && body.sendId); });
           resolve({ cancelled: true, stage: 'typing' });
+        } else if (path.indexOf('/auto/chats/') === 0 && method === 'POST') {
+          resolve(autoChatSwitch(decodeURIComponent(path.split('/')[3]), path.split('/')[4] === 'pause'));
+        } else if (path.indexOf('/auto/chats') === 0) {
+          if (qs.get('auto') === 'disabled') { reject(mockError('AUTOREPLY_DISABLED', 'the autoreply mode is not available on this daemon')); return; }
+          resolve(autoList());
+        } else if (path.indexOf('/auto/pause') === 0 || path.indexOf('/auto/resume') === 0) {
+          autoMode.paused = path.indexOf('/auto/pause') === 0;
+          autoMode.changedAt = Date.now();
+          resolve(autoStatus());
+        } else if (path.indexOf('/auto') === 0) {
+          resolve(autoStatus());
         } else if (path.indexOf('/status') === 0) {
           resolve(status(empty));
         } else if (path.indexOf('/instances') === 0) {

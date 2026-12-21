@@ -14,14 +14,20 @@ import (
 const autoToken = "auto-token"
 
 type stubAuto struct {
-	replies []domain.AutoReplyInput
-	calls   []string
-	err     error
+	replies   []domain.AutoReplyInput
+	followUps []domain.FollowUpInput
+	calls     []string
+	err       error
 }
 
 func (a *stubAuto) Reply(_ context.Context, in domain.AutoReplyInput) (string, int64, error) {
 	a.replies = append(a.replies, in)
 	return "send-1", 1234, a.err
+}
+
+func (a *stubAuto) FollowUp(_ context.Context, in domain.FollowUpInput) (string, int64, error) {
+	a.followUps = append(a.followUps, in)
+	return "send-2", 4321, a.err
 }
 
 func (a *stubAuto) Status(_ context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error) {
@@ -31,6 +37,11 @@ func (a *stubAuto) Status(_ context.Context, chat string) (domain.AutoReplyStatu
 		view = &domain.AutoReplyChatView{ChatJID: chat}
 	}
 	return domain.AutoReplyStatus{Enabled: true, Active: true, PausedChats: []domain.AutoReplyChatView{}}, view, nil
+}
+
+func (a *stubAuto) Chats(_ context.Context) (domain.AutoReplyChats, error) {
+	a.calls = append(a.calls, "chats")
+	return domain.AutoReplyChats{WindowMs: 1, Chats: []domain.AutoReplyChatItem{{ChatJID: "5511@s.whatsapp.net", State: "on"}}}, a.err
 }
 
 func (a *stubAuto) Pause(_ context.Context, agent string) error {
@@ -128,7 +139,7 @@ func TestAutoReplyTokenOnlyOnItsRoute(t *testing.T) {
 	for _, route := range [][2]string{
 		{"GET", "/chats"}, {"GET", "/messages?chat=x"}, {"GET", "/events"}, {"POST", "/send/draft"},
 		{"POST", "/send/confirm"}, {"GET", "/gate"}, {"POST", "/gate/drafts/x/confirm"}, {"GET", "/auto"},
-		{"POST", "/auto/pause"}, {"POST", "/auto/resume"}, {"POST", "/auto/chats/x/resume"},
+		{"POST", "/auto/pause"}, {"POST", "/auto/resume"}, {"GET", "/auto/chats"}, {"POST", "/auto/chats/x/resume"},
 		{"GET", "/metrics/audit"}, {"GET", "/session"}, {"GET", "/nope"},
 	} {
 		rec := callAs(t, s, autoToken, route[0], route[1], "")
@@ -237,8 +248,32 @@ func TestAutoReplySwitchRoutes(t *testing.T) {
 	}
 }
 
+func TestAutoReplyChatsRoute(t *testing.T) {
+	auto := &stubAuto{}
+	s, m := newAutoServer(t, auto, autoToken)
+	rec := callAs(t, s, testToken, "GET", "/auto/chats", "")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"chats":[{"chatJid":"5511@s.whatsapp.net"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if calls := m.all(); len(calls) != 1 || calls[0].Tool != "/auto/chats" {
+		t.Fatalf("metrics %+v", calls)
+	}
+	if rec := callAs(t, s, "", "GET", "/auto/chats", ""); rec.Code != 401 {
+		t.Fatalf("without a token: %d", rec.Code)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/chats", ""); rec.Code != 404 {
+		t.Fatalf("POST /auto/chats: %d", rec.Code)
+	}
+	if strings.Join(auto.calls, "|") != "chats" {
+		t.Fatalf("calls %v", auto.calls)
+	}
+}
+
 func TestAutoReplyRoutesWithoutTheMode(t *testing.T) {
 	s, _ := newAutoServer(t, nil, autoToken)
+	if rec := callAs(t, s, testToken, "GET", "/auto/chats", ""); errorCode(t, rec) != "AUTOREPLY_DISABLED" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
 	if rec := callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`); errorCode(t, rec) != "AUTOREPLY_DISABLED" {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
@@ -290,5 +325,62 @@ func TestAutoReplyOwnerApprovalField(t *testing.T) {
 	rec = callAs(t, s, autoToken, "POST", "/auto/reply", `{"chatJid":"5511@s.whatsapp.net","text":"oi","consultForChat":"5522@s.whatsapp.net"}`)
 	if rec.Code != 200 || len(auto.replies) != 2 || auto.replies[1].ConsultForChat == nil || *auto.replies[1].ConsultForChat != "5522@s.whatsapp.net" {
 		t.Fatalf("%d %s %+v", rec.Code, rec.Body, auto.replies)
+	}
+}
+
+func TestFollowUpRoute(t *testing.T) {
+	auto := &stubAuto{}
+	s, m := newAutoServer(t, auto, autoToken)
+
+	rec := callAs(t, s, autoToken, "POST", "/auto/follow-up", `{"chatJid":"5511@s.whatsapp.net","text":"oi, conseguiu testar?"}`)
+	if rec.Code != 200 || rec.Body.String() != `{"etaMs":4321,"sendId":"send-2"}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(auto.followUps) != 1 || auto.followUps[0].ChatJID != "5511@s.whatsapp.net" || len(auto.replies) != 0 {
+		t.Fatalf("follow-ups %+v replies %+v", auto.followUps, auto.replies)
+	}
+	if calls := m.all(); len(calls) != 1 || calls[0].Agent != AutoReplyAgent || calls[0].Tool != "/auto/follow-up" {
+		t.Fatalf("metrics %+v", calls)
+	}
+
+	rec = callAs(t, s, testToken, "POST", "/auto/follow-up", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`)
+	if rec.Code != 403 || errorCode(t, rec) != "AUTOREPLY_TOKEN_REQUIRED" {
+		t.Fatalf("API token on /auto/follow-up: %d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/follow%2Dup", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`); rec.Code != 403 && rec.Code != 404 {
+		t.Fatalf("API token on an escaped /auto/follow-up: %d %s", rec.Code, rec.Body)
+	}
+	for _, tok := range []string{"", "wrong"} {
+		if rec := callAs(t, s, tok, "POST", "/auto/follow-up", `{}`); rec.Code != 401 {
+			t.Fatalf("token %q on /auto/follow-up: %d", tok, rec.Code)
+		}
+	}
+
+	for _, body := range []string{
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","replyToMessageId":"m1"}`,
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","ownerApprovalMessageId":"adm"}`,
+		`{"chatJid":"5511@s.whatsapp.net","text":"oi","mediaPath":"/tmp/x.jpg"}`,
+		`{"chatJid":"5511@s.whatsapp.net"}`,
+		`{"text":"oi"}`,
+		`[]`,
+	} {
+		rec := callAs(t, s, autoToken, "POST", "/auto/follow-up", body)
+		if rec.Code != 400 || errorCode(t, rec) != "VALIDATION" {
+			t.Errorf("%s: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if len(auto.followUps) != 1 {
+		t.Fatalf("invalid bodies or the API token reached the mode: %+v", auto.followUps)
+	}
+
+	auto.err = apperr.Conflict("AUTOREPLY_FOLLOWUP_QUIET_HOURS", "later").WithDetail(map[string]any{"retryAfterMs": int64(60_000)})
+	rec = callAs(t, s, autoToken, "POST", "/auto/follow-up", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`)
+	if rec.Code != 409 || errorCode(t, rec) != "AUTOREPLY_FOLLOWUP_QUIET_HOURS" || !strings.Contains(rec.Body.String(), `"retryAfterMs":60000`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+
+	off, _ := newAutoServer(t, nil, autoToken)
+	if rec := callAs(t, off, autoToken, "POST", "/auto/follow-up", `{"chatJid":"5511@s.whatsapp.net","text":"oi"}`); errorCode(t, rec) != "AUTOREPLY_DISABLED" {
+		t.Fatalf("without the mode: %d %s", rec.Code, rec.Body)
 	}
 }

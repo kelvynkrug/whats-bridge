@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,13 @@ func (e *autoEnv) audits(action domain.AuditAction) []domain.AuditEvent {
 			out = append(out, a)
 		}
 	}
+	// Events of the same millisecond come in any order from the store: the id breaks the tie.
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].TS != out[j].TS {
+			return out[i].TS > out[j].TS
+		}
+		return out[i].ID != nil && out[j].ID != nil && *out[i].ID > *out[j].ID
+	})
 	return out
 }
 

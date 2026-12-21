@@ -35,9 +35,10 @@ The token is generated on first boot in `$WA_BRIDGE_HOME/token` (mode `600`), or
 missing or wrong token is `401 UNAUTHORIZED`.
 
 The [autoreply mode](#autoreply) has a token of its own, in
-`$WA_BRIDGE_HOME/autoreply-token`. It is accepted only on `POST /auto/reply`, and that route
-accepts nothing else: the API token there is `403 AUTOREPLY_TOKEN_REQUIRED`, and the
-autoreply token on any other route is `403 AUTOREPLY_TOKEN_NOT_ALLOWED`.
+`$WA_BRIDGE_HOME/autoreply-token`. It is accepted only on `POST /auto/reply` and
+`POST /auto/follow-up`, and those routes accept nothing else: the API token there is
+`403 AUTOREPLY_TOKEN_REQUIRED`, and the autoreply token on any other route is
+`403 AUTOREPLY_TOKEN_NOT_ALLOWED`.
 
 Never put the token in a URL.
 
@@ -94,8 +95,8 @@ versions; do not parse it. `detail` is present only for some codes.
 | `MENTION_NOT_GROUP_CHAT` | 400 | `/send/draft` | `mentions` in a one-to-one chat |
 | `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
 | `UNAUTHORIZED` | 401 | any route | token missing or wrong |
-| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply` | called with the API token; the route takes only the autoreply token |
-| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply` | called with the autoreply token |
+| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply`, `/auto/follow-up` | called with the API token; the route takes only the autoreply token |
+| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply` and `/auto/follow-up` | called with the autoreply token |
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
 | `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown `sendId`, or unknown route |
@@ -114,7 +115,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `DELETE_WINDOW_EXPIRED` | 409 | delete | more than 2 days since the message was sent |
 | `WRONG_DRAFT_ACTION` | 409 | confirms | the draft belongs to another action. `detail.action` says which; the draft stays valid |
 | `CONFIRMATION_REQUIRED` | 428 | `/send/confirm`, `/gate/drafts/:id/confirm` | a warning was not satisfied. `detail.missing` lists `acknowledge:NEVER_CONTACTED` and/or `urgent` |
-| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm`, `/auto/reply` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs`. On `/auto/reply` the mode's own limits add `auto_hour`, `auto_day`, `auto_chat` and `auto_owner`, all with `detail.retryAfterMs` |
+| `RATE_LIMITED` | 429 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm`, `/auto/reply` | a volume limit was hit. `detail.scope` is `hour`, `day`, `chat`, `new_contacts` or `whatsapp_quota`; `chat` also has `detail.retryAfterMs`. On `/auto/reply` the mode's own limits add `auto_hour`, `auto_day`, `auto_chat` and `auto_owner`, and on `/auto/follow-up` also `followup_chat` and `followup_day`, all with `detail.retryAfterMs` |
 | `TOO_MANY_STREAMS` | 429 | `/events` | 20 event streams are already open |
 | `PROFILE_CHANGE_FAILED` | 502 | `/profile/confirm` | WhatsApp refused one field. `detail.failed` names it; `detail.changed` lists the fields already applied |
 | `INTERNAL` | 500 | any route | unexpected failure, including WhatsApp not connected. Details are in the log under the `X-Trace-Id` |
@@ -178,9 +179,11 @@ problem is in `MediaArtifact.error`:
 | GET | `/status` | | `StatusSnapshot` |
 | GET | `/instances` | | `{ instances: InstanceView[] }` |
 | POST | `/auto/reply` | `{ chatJid, text, replyToMessageId? }` | `{ sendId, etaMs }` (autoreply token only) |
+| POST | `/auto/follow-up` | `{ chatJid, text }` | `{ sendId, etaMs }` (autoreply token only) |
 | GET | `/auto` | `?chat=<jid>` | `AutoReplyStatus` with `chat` |
 | POST | `/auto/pause` | | `AutoReplyStatus` |
 | POST | `/auto/resume` | | `AutoReplyStatus` |
+| GET | `/auto/chats` | | `AutoReplyChats` |
 | POST | `/auto/chats/:jid/pause` | `{ minutes? }` | `{ chat: AutoReplyChatView }` |
 | POST | `/auto/chats/:jid/resume` | | `{ chat: AutoReplyChatView }` |
 | GET | `/dashboard` | | dashboard (static HTML, no token) |
@@ -893,6 +896,54 @@ caps it at `WA_AUTOREPLY_OWNER_PER_HOUR`, inside the mode's own limits. The owne
 under both of their addresses (phone JID and LID). Nothing in the request selects it: any
 other chat follows the normal rules.
 
+### POST /auto/follow-up
+
+A follow-up picks up again a conversation the person left without an answer: a lead that
+went quiet, a date the person asked to be called back on
+([ADR 0014](adr/0014-follow-up-messages-in-the-autoreply-mode.md)). It is the only send of
+the mode that does not answer a message that just arrived. It is off unless the daemon also
+runs with `WA_AUTOREPLY_FOLLOWUP_ENABLED=true`. When to send one is the caller's decision;
+the daemon only decides whether it is allowed.
+
+Takes only the autoreply token, recorded under the agent `autoreply` like `/auto/reply`.
+
+```json
+{ "chatJid": "5511999998888@s.whatsapp.net", "text": "Oi! Conseguiu testar a agenda?" }
+```
+
+Only `chatJid` and `text`; any other field is `400 VALIDATION`. The response is the same as
+`/auto/reply`: `{ "sendId": "...", "etaMs": 9400 }`.
+
+The checks run in this order, and each refusal leaves an `autoreply.refused` audit event
+with `detail.kind: "followup"`:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `AUTOREPLY_DISABLED` | 409 | the daemon runs without `WA_AUTOREPLY_ENABLED=true` |
+| `AUTOREPLY_FOLLOWUP_DISABLED` | 409 | the daemon runs without `WA_AUTOREPLY_FOLLOWUP_ENABLED=true` |
+| `AUTOREPLY_PAUSED`, `AUTOREPLY_NOT_DIRECT_CHAT`, `AUTOREPLY_TEXT_EMPTY`, `AUTOREPLY_TEXT_TOO_LONG`, `AUTOREPLY_BLOCKED`, `AUTOREPLY_CHAT_PAUSED`, `AUTOREPLY_TAKEOVER` | | as in [`/auto/reply`](#post-autoreply), with the same `detail` |
+| `AUTOREPLY_FOLLOWUP_OWNER_CHAT` | 409 | the chat is the owner's (`WA_AUTOREPLY_OWNER_JID`); write to it with `/auto/reply` |
+| `AUTOREPLY_FOLLOWUP_NEVER_INBOUND` | 409 | the person never wrote in this chat: a follow-up never starts a conversation |
+| `AUTOREPLY_FOLLOWUP_INBOUND_STALE` | 409 | the person's latest message is older than `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS`. `detail.ageMs` and `detail.windowMs` |
+| `AUTOREPLY_FOLLOWUP_NOT_ANSWERED` | 409 | the account never sent a message in this chat (neither the mode nor a human) |
+| `AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND` | 409 | the person wrote after the account's latest message: that is a reply, for `/auto/reply` |
+| `AUTOREPLY_FOLLOWUP_IN_FLIGHT` | 409 | a send of the mode to this chat is still queued or sending |
+| `AUTOREPLY_FOLLOWUP_QUIET_HOURS` | 409 | inside `WA_QUIET_HOURS`. `detail.retryAfterMs` is how long until they end and `detail.endsAt` when (Unix ms): try again then |
+| `RATE_LIMITED` | 429 | the mode's limits (`auto_hour`, `auto_day`, `auto_chat`), then `followup_chat` (one follow-up per chat in `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS`) and `followup_day` (`WA_AUTOREPLY_FOLLOWUP_PER_DAY`), all with `detail.retryAfterMs` |
+| `AUTOREPLY_NEW_CONTACT` | 409 | the gate sees the chat as a first contact (`NEVER_CONTACTED`); the draft is discarded |
+
+Any message from the account counts as an answer: one the mode sent or one a human sent
+from the phone or the dashboard (once the takeover pause is over). The gate's own errors
+can come back as for `/auto/reply`.
+
+A follow-up is a send of the mode: it uses up `WA_AUTOREPLY_PER_HOUR`,
+`WA_AUTOREPLY_PER_DAY` and both per chat intervals, counts in the automatic pause after
+failures and is held back in the queue like a reply. It is also held back when the person
+writes before its first message goes out (`send.cancelled` with `reason:
+"autoreply_held"`). A follow-up that delivered nothing (held back or failed before its first
+message) does not count in `followup_chat` nor `followup_day`. Once the person answers it,
+the next message is a normal reply through `/auto/reply`.
+
 ### GET /auto
 
 The state of the mode, with the API token. `?chat=<jid>` adds the state of that chat.
@@ -928,6 +979,16 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
     { "chatJid": "5511999998888@s.whatsapp.net", "paused": true, "reason": "manual", "pausedUntil": null }
   ],
   "owner": "+55 51 ****-0000",
+  "followUp": {
+    "enabled": true,
+    "active": true,
+    "perDay": 20,
+    "chatIntervalMs": 259200000,
+    "inboundWindowMs": 2592000000,
+    "sentLastHour": 0,
+    "sentLastDay": 3,
+    "refusedLastHour": 1
+  },
   "chat": null
 }
 ```
@@ -938,7 +999,11 @@ The state of the mode, with the API token. `?chat=<jid>` adds the state of that 
 released by an owner approval in the last hour; `limits.ownerPerHour` and `counters.ownerSentLastHour`
 are its limit and use. `counters.attemptsInWindow` and `counters.failedInWindow` are the
 replies of the last 10 minutes and how many failed to send, what the automatic pause looks
-at. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
+at. `followUp` is the [follow-up](#post-autofollow-up): `enabled` is
+`WA_AUTOREPLY_FOLLOWUP_ENABLED`, `active` adds the mode being active, its limits, and the
+follow-ups of the last hour and day (only those that delivered something) and the follow-ups
+refused in the last hour. `counters.sentLastHour`, `counters.sentLastDay` and
+`counters.refusedLastHour` include the follow-ups. `pausedChats` lists the chats paused by hand. `chat` is an `AutoReplyChatView`
 (`{ chatJid, paused, reason, pausedUntil }`, `reason` being `manual`, `takeover` or `null`),
 or `null` without `?chat=`.
 
@@ -951,6 +1016,64 @@ The global switch, with the API token. Both answer like `GET /auto` and leave an
 The mode also pauses itself, with `pausedReason: "send_failures"`, when at least 5 replies
 started in the last 10 minutes and more than 20% of them failed to send. Refusals do not
 count. It stays paused until resumed.
+
+### GET /auto/chats
+
+The chats the mode is looking after, with the API token, for the dashboard's "Automatic
+replies" section. A chat is listed when the mode delivered a message to it in the window,
+when it is paused by hand, when the owner has an open consultation about it, or when the
+person wrote within `WA_AUTOREPLY_INBOUND_WINDOW_SECONDS` (the mode may answer it now).
+Only person chats; the owner's chat is left out. Newest first, at most 100.
+
+```json
+{
+  "windowMs": 86400000,
+  "conversationsLastDay": 14,
+  "consults": { "lastDay": 2, "open": 1 },
+  "counts": { "all": 8, "on": 4, "waiting": 1, "takeover": 2, "paused": 1 },
+  "truncated": false,
+  "chats": [
+    {
+      "chatJid": "333333333333333@lid",
+      "phoneJid": "5511999998888@s.whatsapp.net",
+      "name": "Ana",
+      "state": "waiting",
+      "pausedUntil": null,
+      "consult": { "askedAt": 1765400000000 },
+      "last": { "from": "bot", "ts": 1765399990000 },
+      "messages": [
+        { "id": "3EB0A1", "ts": 1765399900000, "from": "person", "type": "text", "text": "Can you refund December?", "deleted": false },
+        { "id": "3EB0A2", "ts": 1765399990000, "from": "bot", "type": "text", "text": "Let me check and I will tell you", "deleted": false }
+      ]
+    }
+  ]
+}
+```
+
+`windowMs` is 24 hours, or `WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES` when longer.
+`conversationsLastDay` counts the chats the mode delivered a message to in the last 24
+hours. `consults.lastDay` counts the consultations of the owner (`consultForChat`) delivered
+in the last 24 hours, and `consults.open` those not answered yet by a reply the owner
+approved, within `WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS`. `counts` covers every listed
+chat, even past the first 100 (`truncated: true`).
+
+Each chat has:
+
+- `chatJid`, the canonical chat, and `phoneJid`, the real phone behind a LID when known
+  (`null` otherwise). Both are raw, like `GET /chats`: the dashboard masks the number.
+- `name`, the chat or contact name, or `null`.
+- `state`: `paused` (by hand, `pausedUntil` set or `null` until resumed), `takeover` (a
+  human answered; `pausedUntil` is when the mode comes back by itself), `waiting` (the owner
+  has an open consultation about the chat) or `on`. A manual pause wins over a takeover,
+  which wins over a consultation. The mode's own global pause is in `GET /auto`.
+- `consult.askedAt`, when the open consultation was delivered to the owner, or `null`.
+- `messages`, the latest 3 messages, oldest first, without reactions. `from` is `person`,
+  `bot` (sent by the mode) or `you` (sent by the account outside the mode: the phone, the
+  dashboard or an agent). `text` is the text or the caption, `null` for media without one
+  and for a deleted message (`deleted: true`). `last` is the latest of them.
+
+A takeover in a chat the mode did not write to in the window is not listed: the mode was
+not looking after it.
 
 ### POST /auto/chats/:jid/pause and /auto/chats/:jid/resume
 
@@ -965,8 +1088,8 @@ chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
 
 | Action | When | `detail` |
 |---|---|---|
-| `autoreply.sent` | a reply was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, `owner: true` for a message to the owner's chat, and `consultFor` for a consultation, and `ownerApproval: true` with `ownerApprovalMessageId` for a reply the owner released |
-| `autoreply.refused` | a reply was refused | `code`, `scope` for `RATE_LIMITED` and `reason` when the refusal has one |
+| `autoreply.sent` | a reply or a follow-up was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, `owner: true` for a message to the owner's chat, and `consultFor` for a consultation, and `ownerApproval: true` with `ownerApprovalMessageId` for a reply the owner released, `kind: "followup"` for a follow-up |
+| `autoreply.refused` | a reply or a follow-up was refused | `code`, `scope` for `RATE_LIMITED`, `reason` when the refusal has one, `kind: "followup"` for a follow-up |
 | `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
 | `autoreply.resumed` | the mode or a chat was resumed | `scope` |
 | `autoreply.takeover` | a human started answering a chat | `messageId`, `source` (`whatsapp` for the phone or another device, `gate` for the dashboard or an agent), `agent`, `pausedUntil` |

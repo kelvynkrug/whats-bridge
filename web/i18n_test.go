@@ -42,6 +42,11 @@ var dynamicKeys = []struct {
 	{prefix: "media.", table: "MEDIA_ICON"},
 	{prefix: "audit.", table: "AUDIT"},
 	{prefix: "status.", table: "STATUSES"},
+	{prefix: "auto.filter.", table: "AUTO_FILTERS"},
+	{prefix: "auto.from.", table: "AUTO_FROM"},
+	{prefix: "auto.legend.", table: "AUTO_FROM"},
+	{prefix: "auto.hint.", table: "AUTO_FROM"},
+	{prefix: "auto.state.", table: "AUTO_STATES"},
 }
 
 // tableKeys reads the keys of `var NAME = { ... };` in app.js.

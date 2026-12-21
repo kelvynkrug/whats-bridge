@@ -139,7 +139,7 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 
 | Variable | Default | What it does |
 |---|---|---|
-| `WA_AUTOREPLY_ENABLED` | `false` | lets a trusted local program answer people through `POST /auto/reply`, with its own token and limits |
+| `WA_AUTOREPLY_ENABLED` | `false` | lets a trusted local program answer people through `POST /auto/reply`, with its own token and limits; the dashboard then shows the chats it answers (`GET /auto/chats`), with a switch for the mode and one per chat |
 | `WA_AUTOREPLY_PER_HOUR` | `60` | replies per hour |
 | `WA_AUTOREPLY_PER_DAY` | `300` | replies per rolling 24 hours |
 | `WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS` | `20` | minimum interval between replies in the same chat |
@@ -149,6 +149,10 @@ the state folder (`~/.whats-bridge/.env`). Changes apply after `whats-bridge res
 | `WA_AUTOREPLY_OWNER_JID` | empty | your own number, which the mode may write to without a message to answer (to ask you something) |
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | messages to your number per hour |
 | `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | how long your `/admin` message can release one answer to a person waiting for it |
+| `WA_AUTOREPLY_FOLLOWUP_ENABLED` | `false` | lets the program write again, through `POST /auto/follow-up`, to someone who went quiet after an answer |
+| `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | follow-ups per rolling 24 hours |
+| `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | at most one follow-up per chat in this time |
+| `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | only follows up someone who wrote in this time |
 
 **Retention**
 

@@ -184,7 +184,7 @@ func (g *Gate) executeSend(ctx context.Context, prog *sendProgress, jid string, 
 	if ctx.Err() != nil {
 		return nil
 	}
-	if payload.AutoReply && !g.allowAuto(jid) {
+	if payload.AutoReply && !g.allowAuto(jid, payload) {
 		return errAutoReplyHeld
 	}
 	prog.stage(domain.StageReading)
@@ -228,7 +228,7 @@ func (g *Gate) executeSend(ctx context.Context, prog *sendProgress, jid string, 
 	_, err := ExecutePlan(ctx, plan, PlanIO{
 		Presence: g.typingPresence(ctx, jid),
 		Send: func(bubble string) (string, error) {
-			if payload.AutoReply && len(prog.ids) == 0 && !g.allowAuto(jid) {
+			if payload.AutoReply && len(prog.ids) == 0 && !g.allowAuto(jid, payload) {
 				return "", errAutoReplyHeld
 			}
 			prog.stage(domain.StageSending)

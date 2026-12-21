@@ -14,6 +14,8 @@ var autoReplyVars = []string{
 	"WA_AUTOREPLY_MAX_CHARS", "WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES",
 	"WA_AUTOREPLY_OWNER_JID", "WA_AUTOREPLY_OWNER_PER_HOUR",
 	"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES", "WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS",
+	"WA_AUTOREPLY_FOLLOWUP_ENABLED", "WA_AUTOREPLY_FOLLOWUP_PER_DAY",
+	"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS", "WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS",
 }
 
 func TestAutoReplyDefaultsOff(t *testing.T) {
@@ -27,6 +29,7 @@ func TestAutoReplyDefaultsOff(t *testing.T) {
 		TokenPath: filepath.Join(instance, "autoreply-token"), PerHour: 60, PerDay: 300,
 		ChatMinInterval: 20 * time.Second, InboundWindow: 10 * time.Minute, MaxChars: 1500, TakeoverPause: 12 * time.Hour,
 		OwnerPerHour: 20, ApprovalWindow: 30 * time.Minute, ApprovalConversation: 24 * time.Hour,
+		FollowUp: FollowUp{PerDay: 20, ChatInterval: 72 * time.Hour, InboundWindow: 30 * 24 * time.Hour},
 	}
 	if a != want {
 		t.Fatalf("got %+v\nwant %+v", a, want)
@@ -76,17 +79,21 @@ func TestAutoReplyTokenMustDifferFromTheAPIToken(t *testing.T) {
 
 func TestAutoReplyRejectsInvalidValues(t *testing.T) {
 	cases := map[string]string{
-		"WA_AUTOREPLY_ENABLED":                     "maybe",
-		"WA_AUTOREPLY_PER_HOUR":                    "0",
-		"WA_AUTOREPLY_PER_DAY":                     "-1",
-		"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS":   "-1",
-		"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS":      "0",
-		"WA_AUTOREPLY_MAX_CHARS":                   "x",
-		"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES":      "0",
-		"WA_AUTOREPLY_OWNER_PER_HOUR":              "0",
-		"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES":     "0",
-		"WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS": "x",
-		"WA_AUTOREPLY_OWNER_JID":                   "120363000000000001@g.us",
+		"WA_AUTOREPLY_ENABLED":                      "maybe",
+		"WA_AUTOREPLY_PER_HOUR":                     "0",
+		"WA_AUTOREPLY_PER_DAY":                      "-1",
+		"WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS":    "-1",
+		"WA_AUTOREPLY_INBOUND_WINDOW_SECONDS":       "0",
+		"WA_AUTOREPLY_MAX_CHARS":                    "x",
+		"WA_AUTOREPLY_TAKEOVER_PAUSE_MINUTES":       "0",
+		"WA_AUTOREPLY_OWNER_PER_HOUR":               "0",
+		"WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES":      "0",
+		"WA_AUTOREPLY_APPROVAL_CONVERSATION_HOURS":  "x",
+		"WA_AUTOREPLY_OWNER_JID":                    "120363000000000001@g.us",
+		"WA_AUTOREPLY_FOLLOWUP_ENABLED":             "sim",
+		"WA_AUTOREPLY_FOLLOWUP_PER_DAY":             "0",
+		"WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS": "0",
+		"WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS":        "x",
 	}
 	for name, value := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -151,5 +158,28 @@ func TestAutoReplyOwnerJID(t *testing.T) {
 		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "WA_AUTOREPLY_OWNER_JID") {
 			t.Fatalf("%q: err = %v", bad, err)
 		}
+	}
+}
+
+func TestAutoReplyFollowUp(t *testing.T) {
+	isolateEnv(t, autoReplyVars...)
+	t.Setenv("WA_AUTOREPLY_ENABLED", "true")
+	t.Setenv("WA_AUTOREPLY_FOLLOWUP_ENABLED", "true")
+	t.Setenv("WA_AUTOREPLY_FOLLOWUP_PER_DAY", "5")
+	t.Setenv("WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS", "48")
+	t.Setenv("WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS", "7")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := FollowUp{Enabled: true, PerDay: 5, ChatInterval: 48 * time.Hour, InboundWindow: 7 * 24 * time.Hour}
+	if c.AutoReply.FollowUp != want || len(c.Warnings) != 0 {
+		t.Fatalf("got %+v warnings %q", c.AutoReply.FollowUp, c.Warnings)
+	}
+
+	t.Setenv("WA_AUTOREPLY_ENABLED", "false")
+	off, err := Load()
+	if err != nil || len(off.Warnings) != 1 || !strings.Contains(off.Warnings[0], "WA_AUTOREPLY_FOLLOWUP_ENABLED") {
+		t.Fatalf("follow-up without the mode: warnings %q %v", off.Warnings, err)
 	}
 }

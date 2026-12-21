@@ -140,7 +140,7 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 
 | Variável | Padrão | O que faz |
 |---|---|---|
-| `WA_AUTOREPLY_ENABLED` | `false` | deixa um programa local de confiança responder pessoas por `POST /auto/reply`, com token e limites próprios |
+| `WA_AUTOREPLY_ENABLED` | `false` | deixa um programa local de confiança responder pessoas por `POST /auto/reply`, com token e limites próprios; o painel passa a mostrar as conversas que ele atende (`GET /auto/chats`), com uma chave para o modo e uma por conversa |
 | `WA_AUTOREPLY_PER_HOUR` | `60` | respostas por hora |
 | `WA_AUTOREPLY_PER_DAY` | `300` | respostas nas últimas 24 horas |
 | `WA_AUTOREPLY_CHAT_MIN_INTERVAL_SECONDS` | `20` | intervalo mínimo entre respostas na mesma conversa |
@@ -150,6 +150,10 @@ pasta de estado (`~/.whats-bridge/.env`). Mudanças valem depois de `whats-bridg
 | `WA_AUTOREPLY_OWNER_JID` | vazio | o seu número, para o qual o modo pode escrever sem mensagem a responder (para te consultar) |
 | `WA_AUTOREPLY_OWNER_PER_HOUR` | `20` | mensagens para o seu número por hora |
 | `WA_AUTOREPLY_APPROVAL_WINDOW_MINUTES` | `30` | por quanto tempo a sua mensagem `/admin` libera uma resposta a quem está esperando |
+| `WA_AUTOREPLY_FOLLOWUP_ENABLED` | `false` | deixa o programa voltar a escrever, por `POST /auto/follow-up`, para quem sumiu depois de uma resposta |
+| `WA_AUTOREPLY_FOLLOWUP_PER_DAY` | `20` | mensagens de acompanhamento nas últimas 24 horas |
+| `WA_AUTOREPLY_FOLLOWUP_CHAT_INTERVAL_HOURS` | `72` | no máximo um acompanhamento por conversa nesse tempo |
+| `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS` | `30` | só acompanha quem escreveu nesse tempo |
 
 **Retenção**
 

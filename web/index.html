@@ -148,6 +148,37 @@
       </div>
     </section>
 
+    <!-- Atendimento automático: só aparece com o modo autoreply habilitado no daemon -->
+    <section class="card span-12 dash stale hidden" aria-labelledby="h-auto" id="panel-auto">
+      <div class="card-head"><h2 id="h-auto" data-i18n="auto.title"></h2><span class="sub" data-i18n="auto.sub"></span></div>
+      <div class="ar-top">
+        <div class="ar-master">
+          <span class="micro" data-i18n="auto.mode"></span>
+          <div class="ar-master-line">
+            <button type="button" role="switch" class="ar-switch" id="auto-master" aria-checked="false" data-i18n-attr="aria-label:auto.modeAria"><span class="ar-track" aria-hidden="true"><span class="ar-thumb"></span></span></button>
+            <span class="ar-master-state" id="auto-master-state"></span>
+          </div>
+          <span class="hint" id="auto-master-hint"></span>
+        </div>
+        <div class="ar-counters">
+          <div class="ar-counter"><span class="micro" data-i18n="auto.replies"></span><span class="val"><span id="auto-sent">0</span><small id="auto-sent-limit"></small></span><span class="hint" id="auto-sent-hint"></span></div>
+          <div class="ar-counter"><span class="micro" data-i18n="auto.conversations"></span><span class="val" id="auto-conversations">0</span><span class="hint" data-i18n="auto.conversationsHint"></span></div>
+          <div class="ar-counter"><span class="micro" data-i18n="auto.consults"></span><span class="val" id="auto-consults">0</span><span class="hint" id="auto-consults-hint"></span></div>
+          <div class="ar-counter"><span class="micro" data-i18n="auto.withYou"></span><span class="val" id="auto-with-you">0</span><span class="hint" data-i18n="auto.withYouHint"></span></div>
+        </div>
+      </div>
+      <div class="ar-off-note hidden" id="auto-off-note"><svg class="ic"><use href="#i-info"/></svg><span data-i18n="auto.offNote"></span></div>
+      <div class="ar-bar">
+        <div class="seg ar-seg" role="group" id="auto-filters" data-i18n-attr="aria-label:auto.filterAria"></div>
+        <span class="ar-legend" id="auto-legend"></span>
+      </div>
+      <div class="card-body ar-body">
+        <ul class="ar-list" id="auto-list"></ul>
+        <p class="ar-empty hidden" id="auto-empty"></p>
+        <p class="ar-more hidden" id="auto-truncated"></p>
+      </div>
+    </section>
+
     <!-- Pareamento: substitui o resto da página -->
     <section class="card pairing" data-i18n-attr="aria-label:pair.aria">
       <div class="qr-col">
@@ -319,6 +350,13 @@
   <p><code id="logs-cmd">whats-bridge logs</code></p>
   <p class="muted-note" data-i18n="logs.note"></p>
   <div class="actions"><button class="btn" id="logs-copy" data-i18n="logs.copy"><svg class="ic"><use href="#i-copy"/></svg></button><button class="btn primary" id="logs-close" data-i18n="logs.close"></button></div>
+</dialog>
+
+<dialog id="auto-confirm">
+  <h3 data-i18n="auto.confirmTitle"></h3>
+  <p data-i18n="auto.confirmP1"></p>
+  <p data-i18n="auto.confirmP2"></p>
+  <div class="actions start"><button class="btn danger" id="auto-off" data-i18n="auto.confirmOff"></button><button class="btn" id="auto-keep" data-i18n="auto.confirmKeep"></button></div>
 </dialog>
 
 <div class="toast" id="toast" role="status"></div>
