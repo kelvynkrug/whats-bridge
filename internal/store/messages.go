@@ -520,11 +520,14 @@ func (s *Store) ClearUnread(chatJID string) error {
 }
 
 // ReadUpTo is a read made at readAt (ms) on another device: only messages from others after
-// that moment stay unread. A read never raises the counter, so a late or replayed read
+// that moment stay unread. Reactions and messages of an unknown type, most of them votes,
+// pins and notices, do not hold the chat unread, because the phone never reports them as
+// read. A read never raises the counter, so a late or replayed read
 // does not undo a newer one.
 func (s *Store) ReadUpTo(chatJID string, readAt int64) error {
 	_, err := s.w.Exec(`UPDATE chats SET unread_count = MIN(unread_count,
-           (SELECT count(*) FROM messages WHERE chat_jid = ? AND from_me = 0 AND ts > ?))
+           (SELECT count(*) FROM messages WHERE chat_jid = ? AND from_me = 0 AND ts > ?
+              AND type NOT IN ('reaction', 'unknown')))
          WHERE jid = ?`, chatJID, readAt, chatJID)
 	return err
 }

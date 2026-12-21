@@ -55,10 +55,11 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateFollowUps,
 	migrateReceiptsAndTimers,
 	migrateLabelsAndMarks,
+	migrateSilentUnread,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 12
+const SchemaLatest = 13
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -378,6 +379,33 @@ func migrateLabelsAndMarks(tx *sql.Tx) error {
       CREATE TABLE IF NOT EXISTS app_state_syncs (
         name TEXT PRIMARY KEY, synced_at INTEGER NOT NULL);
     `)
+	return err
+}
+
+// silentMessageKinds are the contents stored as 'unknown' that leave a chat as read on the
+// phone (waproto.IsSilent).
+var silentMessageKinds = []string{
+	"encReactionMessage", "pollUpdateMessage", "pollAddOptionMessage", "commentMessage",
+	"encCommentMessage", "encEventResponseMessage", "secretEncryptedMessage", "pinInChatMessage",
+	"keepInChatMessage", "messageHistoryNotice", "messageHistoryBundle", "protocolMessage",
+}
+
+// migrateSilentUnread is step 13: takes off the unread counts the reactions, votes, pins and
+// the like that older versions counted. The unread messages of a chat are the last ones
+// received.
+func migrateSilentUnread(tx *sql.Tx) error {
+	paths := make([]string, len(silentMessageKinds))
+	for i, kind := range silentMessageKinds {
+		paths[i] = `json_type(raw_json, '$.message.` + kind + `') IS NOT NULL`
+	}
+	_, err := tx.Exec(`UPDATE chats SET unread_count = unread_count - (
+          SELECT count(*) FROM (
+            SELECT type, raw_json, row_number() OVER (ORDER BY ts DESC, rowid DESC) AS n
+              FROM messages WHERE chat_jid = chats.jid AND from_me = 0)
+           WHERE n <= chats.unread_count
+             AND (type = 'reaction' OR (type = 'unknown'
+                  AND CASE WHEN json_valid(raw_json) THEN ` + strings.Join(paths, " OR ") + ` ELSE 0 END)))
+        WHERE unread_count > 0`)
 	return err
 }
 

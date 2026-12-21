@@ -410,7 +410,7 @@ func (s *fakeStore) ReadUpTo(chatJID string, readAt int64) error {
 	}
 	after := 0
 	for _, m := range s.messages {
-		if m.ChatJID == chatJID && !m.FromMe && m.TS > readAt {
+		if m.ChatJID == chatJID && !m.FromMe && m.TS > readAt && m.Type != domain.TypeReaction && m.Type != domain.TypeUnknown {
 			after++
 		}
 	}

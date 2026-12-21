@@ -130,6 +130,21 @@ func IsRedundantMessage(m *waE2E.Message) bool {
 	return assoc != nil && assoc.AssociationType != nil && IsMediaCopyAssociation(assoc.GetAssociationType())
 }
 
+// IsSilent reports whether an unwrapped message leaves the chat as read on the phone: a
+// reaction, a vote, a pin, a comment, an encrypted edit, a notice. It is something about
+// another message, not a new one, so no device ever sends a read receipt for it, and
+// counted as unread it would stay unread here for good. A kind that is not listed counts:
+// business templates and buttons are real messages even though their type is unknown.
+func IsSilent(m *waE2E.Message) bool {
+	return m != nil && (m.ReactionMessage != nil || m.EncReactionMessage != nil ||
+		m.PollUpdateMessage != nil || m.PollAddOptionMessage != nil ||
+		m.CommentMessage != nil || m.EncCommentMessage != nil ||
+		m.EncEventResponseMessage != nil || m.SecretEncryptedMessage != nil ||
+		m.PinInChatMessage != nil || m.KeepInChatMessage != nil ||
+		m.MessageHistoryNotice != nil || m.MessageHistoryBundle != nil ||
+		m.ProtocolMessage != nil)
+}
+
 // contextInfoOf finds the content of an unwrapped message that carries a contextInfo, and
 // that field, or ok false when it has none.
 func contextInfoOf(m *waE2E.Message) (content protoreflect.Message, field protoreflect.FieldDescriptor, ok bool) {

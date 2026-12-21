@@ -283,4 +283,16 @@ func TestReadUpTo(t *testing.T) {
 	if got := must(s.ListChats(10, true)); len(got) != 0 {
 		t.Fatalf("a late read raised the counter: %+v", got)
 	}
+
+	// The chat list action covers up to the last message; what came after it was a reaction.
+	for id, typ := range map[string]domain.MessageType{"u6": domain.TypeReaction, "u7": domain.TypeUnknown} {
+		m := textMsg(id, ana, sender, "", 9000)
+		m.Type = typ
+		must(s.InsertMessageIfNew(m, "{}"))
+	}
+	ok(t, s.UpsertChat(domain.ChatSummary{JID: ana, UnreadCount: 3}))
+	ok(t, s.ReadUpTo(ana, 4000))
+	if got := must(s.ListChats(10, true)); len(got) != 0 {
+		t.Fatalf("a reaction kept the chat unread: %+v", got)
+	}
 }

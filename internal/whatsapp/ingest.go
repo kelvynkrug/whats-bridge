@@ -78,7 +78,7 @@ func (c *Conn) ingest(ctx context.Context, cl waClient, evt *events.Message, sou
 	}
 	// The real phone behind a LID is the only way for the gate preview to show a true
 	// number instead of formatting the LID as one.
-	if err := c.updateChatAndContact(*stored, c.senderPhone(ctx, cl, info), source != sourceHistory); err != nil {
+	if err := c.updateChatAndContact(*stored, c.senderPhone(ctx, cl, info), source != sourceHistory && !waproto.IsSilent(evt.Message)); err != nil {
 		return true, err
 	}
 	if source == sourceHistory {
@@ -305,7 +305,8 @@ func (c *Conn) applyChange(change domain.MessageChange) (store.MessageChangeResu
 }
 
 // updateChatAndContact updates chats and contacts from a normalized message. With
-// countUnread false (history) the chat is recorded without adding to unread.
+// countUnread false (history, reactions and the like) the chat is recorded without adding to
+// unread.
 func (c *Conn) updateChatAndContact(m domain.StoredMessage, senderPhone *string, countUnread bool) error {
 	isGroup := isGroupJID(m.ChatJID)
 	unread := 0
