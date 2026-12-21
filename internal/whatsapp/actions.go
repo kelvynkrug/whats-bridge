@@ -325,7 +325,8 @@ func (c *Conn) keyFor(chatJID, messageID string, fromMe bool) *waCommon.MessageK
 }
 
 // MarkRead marks as read the last message someone else sent in a chat, and zeroes the
-// local unread counter.
+// local unread counter. Reactions and the like are skipped: the phone keeps the chat unread
+// after a receipt for one of them.
 func (c *Conn) MarkRead(ctx context.Context, chatJID string) error {
 	cl, err := c.requireClient()
 	if err != nil {
@@ -341,7 +342,7 @@ func (c *Conn) MarkRead(ctx context.Context, chatJID string) error {
 		return err
 	}
 	for _, m := range msgs {
-		if m.FromMe {
+		if m.FromMe || c.isSilent(m) {
 			continue
 		}
 		key := c.keyFor(chatJID, m.ID, false)
@@ -359,6 +360,19 @@ func (c *Conn) MarkRead(ctx context.Context, chatJID string) error {
 	}
 	// The local counter accumulates (see Store.UpsertChat); marking read must zero it.
 	return c.store.ClearUnread(chatJID)
+}
+
+// isSilent is waproto.IsSilent for a stored message.
+func (c *Conn) isSilent(m domain.StoredMessage) bool {
+	if m.Type != domain.TypeUnknown {
+		return m.Type == domain.TypeReaction
+	}
+	raw, err := c.store.GetRawJSON(m.ID)
+	if err != nil {
+		return false
+	}
+	inner, _ := waproto.Unwrap(c.decode(raw).GetMessage())
+	return waproto.IsSilent(inner)
 }
 
 // mirrorRead copies to the local unread counter a chat read at readAt on another device of

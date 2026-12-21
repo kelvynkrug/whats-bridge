@@ -101,5 +101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contact chose for their own profile.
 - Unread counts follow the phone: a chat read on another device, or marked as read or
   unread there, is read or unread here too.
+- Reactions, poll votes, pins, comments and notices no longer make a chat unread, as on the
+  phone. They used to leave chats unread for good, even after being read there; the counts
+  already stored are corrected on the first start.
+- Marking a chat as read now reaches the phone when the last thing received was a reaction.
 
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main

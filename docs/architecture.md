@@ -430,6 +430,9 @@ There are three sources of messages:
   event. A redelivery never counts twice. A chat read on any device of the owner is read
   here too: the read receipts of the other devices (`read`, or `read-self` with read
   receipts off) and the "mark as read" or "mark as unread" of the chat list are mirrored.
+  Reactions, poll votes, pins, comments and notices (`waproto.IsSilent`) never count as
+  unread: the phone keeps the chat as read and sends no receipt for them, so nothing would
+  ever clear them here.
   A read covers only what arrived before it (the receipt time, or the last message of the
   chat list action), and never raises the counter, so a late or replayed read does not
   undo a newer one.
@@ -551,7 +554,7 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 12. Column order and names match the original schema,
+This is the schema after migration 13. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql

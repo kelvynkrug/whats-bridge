@@ -166,3 +166,52 @@ func TestMigration7AddsSavedNameIdempotently(t *testing.T) {
 		t.Fatalf("saved name after the migration: %+v", ms)
 	}
 }
+
+func TestMigration13TakesReactionsOffTheUnreadCount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wa.db")
+	s := openAt(t, path)
+	n := 0
+	receive := func(chat string, typ domain.MessageType, raw string) {
+		n++
+		m := textMsg(fmt.Sprintf("m%d", n), chat, domain.Ptr(chat), "", int64(n)*1000)
+		m.Type = typ
+		must(s.InsertMessageIfNew(m, raw))
+	}
+	vote, template := `{"message":{"pollUpdateMessage":{}}}`, `{"message":{"templateMessage":{}}}`
+	chats := []struct {
+		jid          string
+		unread, want int
+		receive      func(jid string)
+	}{
+		{"read@g.us", 2, 0, func(jid string) {
+			receive(jid, domain.TypeText, "{}")
+			receive(jid, domain.TypeReaction, "{}")
+			receive(jid, domain.TypeUnknown, vote)
+		}},
+		{"mixed@g.us", 4, 2, func(jid string) {
+			receive(jid, domain.TypeReaction, "{}")
+			receive(jid, domain.TypeText, "{}")
+			receive(jid, domain.TypeReaction, "{}")
+			receive(jid, domain.TypeUnknown, template)
+			receive(jid, domain.TypeUnknown, vote)
+		}},
+		{"broken@g.us", 1, 1, func(jid string) { receive(jid, domain.TypeUnknown, "{not json") }},
+		{"retained@g.us", 3, 3, func(string) {}},
+		{"none@g.us", 0, 0, func(jid string) { receive(jid, domain.TypeReaction, "{}") }},
+	}
+	for _, c := range chats {
+		c.receive(c.jid)
+		ok(t, s.UpsertChat(domain.ChatSummary{JID: c.jid, UnreadCount: c.unread}))
+	}
+	ok(t, s.Close())
+	s = reopenAt(t, path, 12)
+	got := map[string]int{}
+	for _, c := range must(s.ListChats(10, false)) {
+		got[c.JID] = c.UnreadCount
+	}
+	for _, c := range chats {
+		if got[c.jid] != c.want {
+			t.Errorf("%s: %d unread, want %d", c.jid, got[c.jid], c.want)
+		}
+	}
+}
