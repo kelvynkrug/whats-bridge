@@ -112,5 +112,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   phone. They used to leave chats unread for good, even after being read there; the counts
   already stored are corrected on the first start.
 - Marking a chat as read now reaches the phone when the last thing received was a reaction.
+- `whats-bridge restart` with the launchd service unloads and loads it again, so the daemon
+  no longer stays down after an upgrade because launchd refused the new binary. `stop`
+  followed by `start`, and `service install` over a loaded service, no longer fail while
+  launchd is still unloading it.
 
 [Unreleased]: https://github.com/kelvynkrug/whats-bridge/commits/main

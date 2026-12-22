@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestServiceNames(t *testing.T) {
@@ -147,7 +148,9 @@ func (f *fakeRunner) take() []string {
 func TestLaunchdCommands(t *testing.T) {
 	home := t.TempDir()
 	r := &fakeRunner{fail: map[string]bool{}}
-	a := &app{goos: "darwin", uid: 501, homeDir: home, run: r.run}
+	a := &app{goos: "darwin", uid: 501, homeDir: home, run: r.run, sleep: func(time.Duration) {
+		r.fail["launchctl print gui/501/local.whats-bridge.7791"] = true
+	}}
 	svc, err := a.serviceFor(newInstance("/data/wb", 7791))
 	if err != nil {
 		t.Fatal(err)
@@ -177,20 +180,26 @@ func TestLaunchdCommands(t *testing.T) {
 		t.Fatalf("start when unloaded: %q", got)
 	}
 
-	// Loaded: start kickstarts without -k, restart with -k, stop boots out.
+	// Loaded: start kickstarts without -k, stop boots out and waits for the job to go away.
 	delete(r.fail, "launchctl print "+target)
+	printJob := "launchctl print " + target
 	_ = svc.Start(ctx)
-	_ = svc.Restart(ctx)
-	_ = svc.Stop(ctx)
-	want = []string{"launchctl print " + target, "launchctl kickstart " + target, "launchctl kickstart -k " + target, "launchctl bootout " + target}
+	if err := svc.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{printJob, "launchctl kickstart " + target, "launchctl bootout " + target, printJob, printJob}
 	if got := r.take(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("lifecycle:\n got %q\nwant %q", got, want)
 	}
 
-	// Loaded: install updates by booting out first.
-	_ = svc.Install(ctx, "x")
-	if got := r.take(); got[1] != "launchctl bootout "+target {
-		t.Fatalf("update: %q", got)
+	// Loaded: install updates by stopping first.
+	delete(r.fail, printJob)
+	if err := svc.Install(ctx, "x"); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{printJob, "launchctl bootout " + target, printJob, printJob, "plutil -lint " + svc.Path(), "launchctl bootstrap gui/501 " + svc.Path()}
+	if got := r.take(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("update:\n got %q\nwant %q", got, want)
 	}
 
 	if err := svc.Uninstall(ctx); err != nil {
@@ -199,6 +208,65 @@ func TestLaunchdCommands(t *testing.T) {
 	if svc.Installed() {
 		t.Fatal("plist still there")
 	}
+}
+
+func TestLaunchdRestartReloadsTheJob(t *testing.T) {
+	const (
+		target    = "gui/501/local.whats-bridge.7791"
+		printJob  = "launchctl print " + target
+		bootout   = "launchctl bootout " + target
+		bootstrap = "launchctl bootstrap gui/501 "
+	)
+	ctx := context.Background()
+	// The job goes away after the given number of waits; never when negative.
+	setup := func(t *testing.T, waits int) (serviceManager, *fakeRunner) {
+		r := &fakeRunner{fail: map[string]bool{printJob: waits == 0}}
+		a := &app{goos: "darwin", uid: 501, homeDir: t.TempDir(), run: r.run, sleep: func(time.Duration) {
+			waits--
+			r.fail[printJob] = waits == 0
+		}}
+		svc, err := a.serviceFor(newInstance("/data/wb", 7791))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return svc, r
+	}
+
+	t.Run("waits for the job to go away before loading it", func(t *testing.T) {
+		svc, r := setup(t, 2)
+		// bootout reports an error while the daemon is still shutting down.
+		r.fail[bootout] = true
+		if err := svc.Restart(ctx); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{bootout, printJob, printJob, printJob, bootstrap + svc.Path()}
+		if got := r.take(); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("got %q\nwant %q", got, want)
+		}
+	})
+
+	t.Run("does not load over a job that never goes away", func(t *testing.T) {
+		svc, r := setup(t, -1)
+		r.fail[bootout] = true
+		if err := svc.Restart(ctx); err == nil || !strings.Contains(err.Error(), "boom") {
+			t.Fatalf("err = %v, want the bootout output", err)
+		}
+		delete(r.fail, bootout)
+		if err := svc.Restart(ctx); err == nil || !strings.Contains(err.Error(), "still has it loaded") {
+			t.Fatalf("err = %v, want the timeout", err)
+		}
+		if got := strings.Join(r.take(), "\n"); strings.Contains(got, bootstrap) {
+			t.Fatalf("loaded anyway: %q", got)
+		}
+	})
+
+	t.Run("says the service is stopped when it cannot load it", func(t *testing.T) {
+		svc, r := setup(t, 0)
+		r.fail[bootstrap+svc.Path()] = true
+		if err := svc.Restart(ctx); err == nil || !strings.Contains(err.Error(), "whats-bridge start") {
+			t.Fatalf("err = %v, want how to start it", err)
+		}
+	})
 }
 
 func TestSystemdCommands(t *testing.T) {

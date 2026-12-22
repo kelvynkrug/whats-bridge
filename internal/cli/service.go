@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kelvynkrug/whats-bridge/internal/config"
 )
@@ -170,6 +171,7 @@ func (a *app) serviceFor(inst *instance) (serviceManager, error) {
 			uid:   a.uid,
 			inst:  inst,
 			run:   a.run,
+			sleep: a.sleep,
 		}, nil
 	case "linux":
 		unit := systemdUnitName(inst.Port)
@@ -194,6 +196,7 @@ type launchdService struct {
 	uid   int
 	inst  *instance
 	run   cmdRunner
+	sleep func(time.Duration)
 }
 
 func (s *launchdService) Kind() string { return "launchd" }
@@ -216,7 +219,9 @@ func (s *launchdService) Loaded(ctx context.Context) bool {
 
 func (s *launchdService) Install(ctx context.Context, content string) error {
 	if s.Loaded(ctx) {
-		_, _ = s.run(ctx, "launchctl", "bootout", s.target())
+		if err := s.Stop(ctx); err != nil {
+			return err
+		}
 	}
 	if err := writeServiceFile(s.path, content); err != nil {
 		return err
@@ -236,15 +241,34 @@ func (s *launchdService) Start(ctx context.Context) error {
 	return nil
 }
 
+// Stop boots the service out, since KeepAlive would start another process, and waits for
+// launchd to drop the job. bootout may return while the daemon is still shutting down, and
+// the service cannot be loaded again until the job is gone.
 func (s *launchdService) Stop(ctx context.Context) error {
-	// bootout unloads the service; without it KeepAlive would start another process.
-	_, _ = s.run(ctx, "launchctl", "bootout", s.target())
+	out, err := s.run(ctx, "launchctl", "bootout", s.target())
+	for waited := time.Duration(0); s.Loaded(ctx); waited += pollInterval {
+		if waited >= serviceTimeout {
+			if err == nil {
+				err = errors.New("launchd still has it loaded")
+			}
+			return fmt.Errorf("the service did not unload in %s, check 'whats-bridge status' and run 'whats-bridge start' if it is stopped: %w", serviceTimeout, runErr(out, err))
+		}
+		s.sleep(pollInterval)
+	}
 	return nil
 }
 
+// Restart unloads the service and loads it again. kickstart -k keeps the loaded job, and
+// launchd may have tied it to the hash of the binary it first ran: after an upgrade it
+// refuses the new one (EX_CONFIG, "spawn failed") and the daemon stays down.
 func (s *launchdService) Restart(ctx context.Context) error {
-	// kickstart -k stops and starts through launchd, which never runs two copies.
-	return runErr(s.run(ctx, "launchctl", "kickstart", "-k", s.target()))
+	if err := s.Stop(ctx); err != nil {
+		return err
+	}
+	if err := runErr(s.run(ctx, "launchctl", "bootstrap", s.domain(), s.path)); err != nil {
+		return fmt.Errorf("the service is stopped and could not be loaded again, try 'whats-bridge start': %w", err)
+	}
+	return nil
 }
 
 func (s *launchdService) Uninstall(ctx context.Context) error {

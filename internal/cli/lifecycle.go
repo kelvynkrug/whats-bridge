@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -313,6 +314,9 @@ func (a *app) cmdRestart(args []string) error {
 	if svc := a.installedService(inst); svc != nil && svc.Loaded(ctx) {
 		old := a.processPID(ctx, inst)
 		a.say("restarting the service (%s)...", svc.Name())
+		// launchd unloads and loads the service in two steps: a Ctrl-C between them would leave
+		// it unloaded. Ignored until the command ends, since signal.Reset does not undo Ignore.
+		signal.Ignore(os.Interrupt, syscall.SIGHUP)
 		if err := svc.Restart(ctx); err != nil {
 			return err
 		}
