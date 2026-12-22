@@ -230,6 +230,9 @@ func (f *sqlFactory) wrap(device *store.Device) waClient {
 	// GetMessageForRetry is only a fallback.
 	cli.UseRetryMessageStore = true
 	cli.GetMessageForRetry = f.conn.getMessageForRetry
+	// A message WhatsApp delivered only to the phone arrives here without content; the
+	// phone is asked for it (see expectMessage).
+	cli.AutomaticMessageRerequestFromPhone = true
 	// Reconnection is ours, with exponential backoff (see scheduleReconnect).
 	cli.EnableAutoReconnect = false
 	cli.SetMediaHTTPClient(mediaHTTPClient())

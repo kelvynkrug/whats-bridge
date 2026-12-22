@@ -35,6 +35,14 @@ const (
 	MediaExpired MediaState = "expired"
 )
 
+// MissingMessage is a message that arrived without content, which only the phone has.
+type MissingMessage struct {
+	ID         string  `json:"id"`
+	ChatJID    string  `json:"chatJid"`
+	SenderName *string `json:"senderName"`
+	TS         int64   `json:"ts"`
+}
+
 // StoredMessage is a normalized message, as persisted and returned by the API.
 type StoredMessage struct {
 	ID         string      `json:"id"`

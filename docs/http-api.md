@@ -805,6 +805,10 @@ data: {"message":{"id":"3EB0C431D5B6A7E1F2A4","chatJid":"...","fromMe":false,"..
 - `message` is sent for each new message, with `id:` set to the message id (the line is
   left out when the id contains a control character such as CR or LF). `data` is a
   single line of JSON: `{ "message": StoredMessage, "chatName": string | null }`.
+- `missing` is sent when a message arrived without content and the phone did not send it
+  within a minute, so only the phone has it: `{ "message": { "id", "chatJid", "senderName",
+  "ts" }, "chatName": string | null }`, without `id:`. If the phone answers later, the
+  `message` event follows as usual.
 - `: ping` is a comment sent every 25 seconds to keep the connection alive.
 - Only messages received live (or from the offline queue on reconnect) and stored for the
   first time are published. History sync never is.

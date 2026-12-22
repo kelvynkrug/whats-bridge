@@ -23,8 +23,11 @@ the phone is off.
 - When a download fails because the media expired, the daemon asks the phone to upload it
   again and waits up to 30 seconds. There is no new route: `MEDIA_EXPIRED` now means that
   the phone could not help either.
+- When a message arrives without content, or cannot be decrypted, the daemon asks the phone
+  for it. After a minute without an answer, `GET /events` publishes a `missing` event, so a
+  bot can tell its owner instead of staying silent. A late answer is still a normal message.
 
-Neither needs the send gate, because nothing reaches another person.
+None of them needs the send gate, because nothing reaches another person.
 
 ## Consequences
 
@@ -33,5 +36,7 @@ Neither needs the send gate, because nothing reaches another person.
 - `POST /media/:messageId` may take 30 seconds longer on expired media.
 - An agent can read further back than before. `docs/agents.md` tells it to do so only when
   the human asked for something that old.
+- The wait for a message without content is not persisted: a restart within the minute, or a
+  consumer that was not connected to `/events`, misses the `missing` event.
 - Going back is relative to the oldest stored message, so a chat without any stored message
   cannot be fetched.

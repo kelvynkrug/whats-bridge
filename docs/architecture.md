@@ -436,6 +436,12 @@ There are three sources of messages:
   A read covers only what arrived before it (the receipt time, or the last message of the
   chat list action), and never raises the counter, so a late or replayed read does not
   undo a newer one.
+  WhatsApp delivers some messages only to the phone, such as the first one of a person who
+  came from an ad: here they arrive without content (`UndecryptableMessage`). whatsmeow asks
+  the phone for them, and the answer is a live message like any other. Nothing is stored
+  meanwhile, and after a minute without an answer the daemon logs it and publishes a
+  `missing` event. The wait is only in memory, so a restart within that minute drops it.
+  View once messages that WhatsApp withholds from linked devices are not asked for.
 - **History sync.** What the phone sends right after pairing. It is limited at the source
   by `DeviceProps.HistorySyncConfig.RecentSyncDaysLimit` (`WA_HISTORY_DAYS`). History
   inserts do not add to unread counts, do not produce events and do not enter the in-memory
@@ -1028,6 +1034,8 @@ notifier, a script, a listening agent. The SSE hub (`internal/events`):
   for every new message, filtered per client by `from_me` and `chat`. The id is chosen by
   the sender, so the `id:` line is left out when it holds a control character (a CR or LF
   would inject forged lines into the stream);
+- publishes a `missing` event (`{ message: { id, chatJid, senderName, ts }, chatName }`) for
+  a message that only the phone has (see [Ingestion](#ingestion));
 - writes a `: ping` comment every 25 seconds;
 - accepts at most 20 clients (429 `TOO_MANY_STREAMS` beyond that);
 - drops a client with more than 1 MB pending, instead of buffering forever.

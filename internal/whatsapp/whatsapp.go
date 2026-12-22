@@ -154,9 +154,14 @@ type Conn struct {
 	mediaRetries map[types.MessageID]chan *events.MediaRetry
 	// historyWait is the history request waiting for the phone's answer, or nil.
 	historyWait *historyWait
+	// missing are the messages that arrived without content, by id, until the phone sends
+	// them or the timer reports them.
+	missing   map[types.MessageID]*time.Timer
+	onMissing func(domain.MissingMessage)
 
 	mediaRetryTimeout time.Duration
 	historyTimeout    time.Duration
+	missingTimeout    time.Duration
 }
 
 // New builds a connection. Nothing touches the session or the network until Connect.
@@ -196,6 +201,8 @@ func New(deps Deps) *Conn {
 		mediaRetries:      map[types.MessageID]chan *events.MediaRetry{},
 		mediaRetryTimeout: mediaRetryTimeout,
 		historyTimeout:    historyTimeout,
+		missing:           map[types.MessageID]*time.Timer{},
+		missingTimeout:    missingTimeout,
 
 		appStateSend:    make(chan struct{}, 1),
 		appStateRetries: appStateRetries,

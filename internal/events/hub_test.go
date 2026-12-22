@@ -278,3 +278,19 @@ func TestConcurrentPublish(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestMissingEvent(t *testing.T) {
+	h := NewHub(Options{})
+	all := attach(t, h, Filter{}, struct{}{})
+	other := attach(t, h, Filter{ChatJID: "b@s.whatsapp.net"}, struct{}{})
+	h.PublishMissing(domain.MissingMessage{ID: "m1", ChatJID: "a@lid", TS: 1000}, domain.Ptr("Ana"))
+
+	want := "event: missing\ndata: {\"message\":{\"id\":\"m1\",\"chatJid\":\"a@lid\",\"senderName\":null,\"ts\":1000},\"chatName\":\"Ana\"}\n\n"
+	if raw := string(all.buffered()); !strings.HasSuffix(raw, "\n\n"+want) {
+		t.Fatalf("got %q", raw)
+	}
+	if strings.Contains(string(other.buffered()), "missing") {
+		t.Fatal("the chat filter must apply")
+	}
+	h.CloseAll()
+}

@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uses the address WhatsApp gives, which fixes Brazilian numbers typed with or without the
   ninth digit.
 
+- `missing` event in `GET /events`: a message arrived without content and the phone did not
+  send it within a minute (ADR 0015).
+
 ### Changed
 
 - Messages sent to a chat with disappearing messages on now disappear too, like the ones
@@ -99,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Messages WhatsApp delivers only to the phone, such as the first one of a person who came
+  from an ad, are asked from the phone instead of being lost.
 - Contacts are now found by the name saved in the address book, not only by the name the
   contact chose for their own profile.
 - Unread counts follow the phone: a chat read on another device, or marked as read or

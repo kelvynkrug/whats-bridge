@@ -18,6 +18,7 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/waproto"
 )
 
 const (
@@ -246,6 +247,12 @@ func (c *Conn) handleEvent(cl waClient, evt any) bool {
 			c.log.Error("failed to store incoming message", "id", e.Info.ID, "error", err)
 			return false
 		}
+		// The phone may answer without the content either.
+		if waproto.HasContent(e.Message) {
+			c.messageArrived(e.Info.ID)
+		}
+	case *events.UndecryptableMessage:
+		c.expectMessage(cl, e)
 	case *events.HistorySync:
 		return c.importHistory(ctx, cl, e)
 	case *events.PushName:
@@ -465,6 +472,9 @@ func (c *Conn) Close() {
 	c.client = nil
 	container := c.container
 	c.container = nil
+	for _, timer := range c.missing {
+		timer.Stop()
+	}
 	c.mu.Unlock()
 	c.cancel()
 	if cl != nil {

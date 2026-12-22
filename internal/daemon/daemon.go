@@ -213,6 +213,13 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		}
 		hub.PublishMessage(m, name)
 	})
+	wa.OnMissing(func(m domain.MissingMessage) {
+		name, err := st.GetChatName(m.ChatJID)
+		if err != nil {
+			log.Warn("chat name for event", "error", err)
+		}
+		hub.PublishMissing(m, name)
+	})
 	wa.OnMessage(auto.ObserveMessage)
 	wa.OnLabels(auto.CheckStages)
 

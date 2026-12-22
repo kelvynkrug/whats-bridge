@@ -46,6 +46,12 @@ type MessageEventData struct {
 	ChatName *string              `json:"chatName"`
 }
 
+// MissingEventData is the payload of the "missing" event.
+type MissingEventData struct {
+	Message  domain.MissingMessage `json:"message"`
+	ChatName *string               `json:"chatName"`
+}
+
 // Options configures a Hub. Zero values mean the defaults.
 type Options struct {
 	MaxClients  int
@@ -128,14 +134,24 @@ func (h *Hub) Attach(filter Filter, hello any, kill func()) (*Client, bool) {
 // senderPhoneJid field never leaves through the stream.
 func (h *Hub) PublishMessage(m domain.StoredMessage, chatName *string) {
 	m.SenderPhoneJID = nil
-	payload := formatEvent("message", MessageEventData{Message: m, ChatName: chatName}, m.ID)
+	h.publish(formatEvent("message", MessageEventData{Message: m, ChatName: chatName}, m.ID), m.ChatJID, m.FromMe)
+}
+
+// PublishMissing tells every client whose filter accepts the chat about a message that
+// arrived without content and the phone did not send. It has no "id:" line, which would
+// repeat the id of the message if it still arrives.
+func (h *Hub) PublishMissing(m domain.MissingMessage, chatName *string) {
+	h.publish(formatEvent("missing", MissingEventData{Message: m, ChatName: chatName}, ""), m.ChatJID, false)
+}
+
+func (h *Hub) publish(payload []byte, chatJID string, fromMe bool) {
 	h.mu.Lock()
 	targets := make([]*Client, 0, len(h.clients))
 	for c := range h.clients {
-		if m.FromMe && !c.filter.IncludeFromMe {
+		if fromMe && !c.filter.IncludeFromMe {
 			continue
 		}
-		if c.filter.ChatJID != "" && c.filter.ChatJID != m.ChatJID {
+		if c.filter.ChatJID != "" && c.filter.ChatJID != chatJID {
 			continue
 		}
 		targets = append(targets, c)
