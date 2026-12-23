@@ -67,6 +67,22 @@ func TestRetentionDisabledWindows(t *testing.T) {
 	}
 }
 
+func TestRetentionTakesOldWordsFromTheFile(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "wa.db")
+	s := openAt(t, dbPath)
+	for id, m := range map[string]struct {
+		word string
+		days int64
+	}{"old": {forgottenWord, 181}, "new": {keptWord, 179}} {
+		ok(t, s.UpsertMessage(textMsg(id, retentionChat, domain.Ptr(retentionChat), m.word, retentionNow-m.days*dayMs), "{}"))
+	}
+	res := must(RunRetention(s, quietLog, retentionCfg("", 180, 0, 0), retentionNow))
+	_ = must(s.w.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`))
+	if res.Messages != 1 || inFile(t, dbPath, forgottenWord) != 0 || inFile(t, dbPath, keptWord) == 0 {
+		t.Fatalf("res %+v, old word %d times, new word %d times", res, inFile(t, dbPath, forgottenWord), inFile(t, dbPath, keptWord))
+	}
+}
+
 func TestRetentionPrunesMediaKeepsTranscript(t *testing.T) {
 	s := openTest(t)
 	mediaDir := filepath.Join(t.TempDir(), "media")

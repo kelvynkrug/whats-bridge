@@ -111,6 +111,7 @@ versions; do not parse it. `detail` is present only for some codes.
 | `AMBIGUOUS_CONTACT` | 409 | `/send/draft` | `to` matched several contacts with close scores. `detail.candidates` lists them (`ContactMatch[]`) |
 | `DRAFT_ALREADY_PENDING` | 409 | drafts | the chat already has an active draft. `detail.draftId` is its opaque id (the same as in `GET /gate`), never the confirm token |
 | `HISTORY_BUSY` | 409 | `/chats/:jid/history` | another history request is still waiting for the phone |
+| `SEND_IN_PROGRESS` | 409 | `/chats/:jid/forget` | a message to the person, or a question to the owner about them, is on its way; try again when it is done |
 | `QUOTE_WRONG_CHAT` | 409 | `/send/draft` | the quoted message belongs to another chat |
 | `MENTION_AMBIGUOUS` | 409 | `/send/draft` | a mention matched several members. `detail.candidates` lists up to 8 |
 | `NOT_PAIRING` | 409 | `/session/pair-code` | no pairing round is showing a QR code yet; start one with `POST /session/pair` or wait for the QR |
@@ -179,6 +180,7 @@ problem is in `MediaArtifact.error`:
 | GET | `/labels` | | `{ synced, labels: Label[] }` |
 | POST | `/chats/:jid/labels` | `{ add?, remove? }` | `{ changed }` |
 | POST | `/chats/:jid/organize` | `{ action, hours? }` | `{ ok: true }` |
+| POST | `/chats/:jid/forget` | | `{ chatJids, messages, mediaFiles }` |
 | POST | `/messages/:id/react` | `{ emoji }` | `{ ok: true }` |
 | GET | `/metrics/summary` | `?window=86400000` | `MetricsSummary` |
 | GET | `/metrics/calls` | `?limit=100&errors=false&window=86400000` | `{ calls: CallRecord[] }` |
@@ -758,6 +760,28 @@ Nobody but the owner sees labels. The `chat.labeled` audit event has what really
 chat, as on the phone. Any other field in the body is `400 VALIDATION`. Response:
 `{ "ok": true }`. WhatsApp limits how many chats can be
 pinned, and the daemon does not check that limit.
+
+### POST /chats/:jid/forget
+
+Deletes from the daemon the conversation with a person: messages, media files, transcripts,
+drafts, names and what the autoreply mode asked the owner about them
+([ADR 0019](adr/0019-forget-the-conversation-with-a-person.md)). It cannot be undone. The chat
+on WhatsApp is not touched, and a new message starts the conversation again.
+
+```json
+{ "chatJids": ["5511999998888@s.whatsapp.net", "123456789012345@lid"], "messages": 42, "mediaFiles": 3 }
+```
+
+- `:jid` is the phone JID or the LID. `chatJids` are the addresses known for the person, all of
+  them covered.
+- A conversation that is not stored answers zeros, so the call can be repeated. After any
+  error other than `VALIDATION`, repeat it until it succeeds: what is already deleted stays
+  deleted.
+- A group, status, a channel or the owner's chat (`WA_AUTOREPLY_OWNER_JID`) is
+  `400 VALIDATION`. `409 SEND_IN_PROGRESS` means that a message to the person, or a question to
+  the owner about them, is on its way.
+- It needs the paired session, connected or not.
+- `sends`, the audit log, the pause of the chat and messages in groups stay.
 
 ### POST /messages/:id/react
 
@@ -1385,7 +1409,8 @@ With `errors=true`, only calls with status `error` from the last `window` millis
 `action` is one of `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`,
 `send.cancelled`, `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
 `media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`,
-`chat.organized`, `chat.labeled`, or one of the [autoreply mode](#audit-events-of-the-mode). `outcome` is `ok`,
+`chat.organized`, `chat.labeled`, `chat.forgotten`, or one of the
+[autoreply mode](#audit-events-of-the-mode). `outcome` is `ok`,
 `error` or `denied`.
 
 ### GET /status

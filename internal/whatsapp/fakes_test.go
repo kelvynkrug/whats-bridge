@@ -893,6 +893,16 @@ func (f *fakeClient) OwnJID() types.JID { return f.own }
 
 func (f *fakeClient) PushName() string { return f.pushName }
 
+func (f *fakeClient) ForgetContactNames(_ context.Context, jids []types.JID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, jid := range jids {
+		delete(f.names, jid)
+		delete(f.savedNames, jid)
+	}
+	return nil
+}
+
 func (f *fakeClient) ContactNames(context.Context) (map[types.JID]contactNames, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

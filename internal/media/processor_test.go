@@ -22,6 +22,7 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/config"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
+	"github.com/kelvynkrug/whats-bridge/internal/store"
 )
 
 // fakeStore is an in-memory Store.
@@ -71,6 +72,9 @@ func (s *fakeStore) GetMedia(id string) (*domain.MediaArtifact, error) {
 func (s *fakeStore) SaveMedia(a domain.MediaArtifact) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.messages[a.MessageID]; !ok {
+		return store.ErrMessageGone
+	}
 	a.FramePaths = append([]string{}, a.FramePaths...)
 	s.media[a.MessageID] = a
 	s.saves++
@@ -411,6 +415,39 @@ func TestMaterializeDownloadFailed(t *testing.T) {
 	}
 	if errOf(a) != "DOWNLOAD_FAILED: socket closed" || a.Mime != "application/octet-stream" || a.Path != "" {
 		t.Fatalf("artifact = %+v", a)
+	}
+}
+
+func TestMaterializeForgottenMessageLeavesNoFile(t *testing.T) {
+	st := newFakeStore()
+	st.addMessage(t, "AUD1", "chat@s.whatsapp.net", &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: proto.String("audio/ogg")}})
+	dl := &fakeDownloader{data: []byte("x"), release: make(chan struct{})}
+	p, cfg := newTestProcessor(t, st, dl, newFakeTools(t), 1)
+
+	got := make(chan domain.MediaArtifact, 1)
+	go func() {
+		a, err := p.Materialize(context.Background(), "AUD1", MaterializeOptions{Transcribe: yes})
+		if err != nil {
+			t.Error(err)
+		}
+		got <- a
+	}()
+	for dl.calls.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	st.mu.Lock()
+	delete(st.messages, "AUD1")
+	st.mu.Unlock()
+	close(dl.release)
+
+	if a := <-got; errOf(a) != CodeRawUnavailable || a.Path != "" || a.Transcript != nil {
+		t.Errorf("artifact = %+v", a)
+	}
+	if left, err := os.ReadDir(store.ChatMediaDir(cfg.MediaDir, "chat@s.whatsapp.net")); err != nil || len(left) != 0 {
+		t.Errorf("files left: %v %v", left, err)
+	}
+	if len(st.media) != 0 {
+		t.Errorf("media stored: %+v", st.media)
 	}
 }
 

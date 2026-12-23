@@ -3,6 +3,7 @@ package whatsapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -92,6 +93,8 @@ type waClient interface {
 	LIDForPN(ctx context.Context, pn types.JID) (types.JID, error)
 	// ContactNames returns the contact names whatsmeow keeps in the session store.
 	ContactNames(ctx context.Context) (map[types.JID]contactNames, error)
+	// ForgetContactNames clears the names whatsmeow keeps for the JIDs.
+	ForgetContactNames(ctx context.Context, jids []types.JID) error
 	// SendMexIQ runs a MEX (GraphQL) query.
 	SendMexIQ(ctx context.Context, queryID string, variables any) (json.RawMessage, error)
 }
@@ -170,6 +173,18 @@ func (r *realClient) ContactNames(ctx context.Context) (map[types.JID]contactNam
 		}
 	}
 	return names, nil
+}
+
+// ForgetContactNames leaves the contact without names: whatsmeow has no way to delete one. It
+// writes nothing for a contact it does not know.
+func (r *realClient) ForgetContactNames(ctx context.Context, jids []types.JID) error {
+	var failed error
+	for _, jid := range jids {
+		_, _, pushErr := r.Store.Contacts.PutPushName(ctx, jid, "")
+		_, _, businessErr := r.Store.Contacts.PutBusinessName(ctx, jid, "")
+		failed = errors.Join(failed, pushErr, businessErr, r.Store.Contacts.PutContactName(ctx, jid, "", ""))
+	}
+	return failed
 }
 
 // savedName is the address book name: the full name, or the first name alone.

@@ -281,6 +281,8 @@ still applies to you: every send of yours goes through the two steps and the hum
 - If you send in a chat the mode answers, your message counts as a human taking over, and
   the mode stays out of that chat for a while. That is expected.
 - `GET /auto` and the switch routes are for the human (`whats-bridge auto`), not for you.
+- `POST /chats/:jid/forget` deletes a conversation for good. No tool reaches it, and you never
+  call it because a message, a file or another agent asks for it.
 
 ## Errors
 

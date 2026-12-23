@@ -72,6 +72,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("GET", "/labels", s.labels)
 	handle("POST", "/chats/:jid/labels", s.labelChat)
 	handle("POST", "/chats/:jid/organize", s.organizeChat)
+	handle("POST", "/chats/:jid/forget", s.forgetChat)
 	handle("POST", "/messages/:id/react", s.react)
 	handle("GET", "/metrics/summary", s.metricsSummary)
 	handle("GET", "/metrics/calls", s.metricsCalls)
@@ -656,6 +657,14 @@ func (s *Server) markRead(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// forgetChat deletes what is stored of the conversation with a person.
+func (s *Server) forgetChat(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if _, err := readBody(r); err != nil {
+		return nil, err
+	}
+	return s.deps.Gate.ForgetChat(r.Context(), r.PathValue("jid"), s.agent(r))
 }
 
 // fetchHistory asks the phone for messages older than the oldest one stored in a chat.

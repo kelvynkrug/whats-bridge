@@ -48,7 +48,8 @@ func DSN(path string, extra ...string) string {
 
 // Open opens (and creates, if needed) the database at path. Call Migrate before use.
 func Open(path string) (*Store, error) {
-	w, err := sql.Open("sqlite", DSN(path, "_txlock=immediate"))
+	// secure_delete zeroes what a delete frees, so a deleted message is gone from the file too.
+	w, err := sql.Open("sqlite", DSN(path, "_txlock=immediate", "_pragma=secure_delete(1)"))
 	if err != nil {
 		return nil, fmt.Errorf("open writer: %w", err)
 	}

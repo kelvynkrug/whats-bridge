@@ -25,6 +25,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0016](0016-organize-chats-and-label-their-stage.md) | Organize chats and label their stage | Accepted |
 | [0017](0017-create-the-labels-of-the-stages-from-the-command-line.md) | Create the labels of the stages from the command line | Accepted |
 | [0018](0018-reactions-in-the-autoreply-mode.md) | Reactions in the autoreply mode | Accepted |
+| [0019](0019-forget-the-conversation-with-a-person.md) | Forget the conversation with a person | Accepted |
 
 ## Adding a record
 

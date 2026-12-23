@@ -43,15 +43,29 @@ func marshalJSON(v any) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
+// ErrMessageGone means the message of a media artifact is not stored: it was never known, or
+// its chat was forgotten while the media was on its way.
+var ErrMessageGone = errors.New("message not stored")
+
 // SaveMedia stores (or replaces) the media artifact materialized for a message and
-// derives messages.media_state from it.
+// derives messages.media_state from it. Media never outlives its message: without one,
+// nothing is stored and the error is ErrMessageGone.
 func (s *Store) SaveMedia(a domain.MediaArtifact) error {
 	frames, err := marshalJSON(domain.NonNil(a.FramePaths))
 	if err != nil {
 		return err
 	}
 	return s.tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(
+		res, err := tx.Exec(`UPDATE messages SET media_state = ? WHERE id = ?`, string(mediaStateFor(a.Error)), a.MessageID)
+		if err != nil {
+			return err
+		}
+		if n, err := changes(res); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrMessageGone
+		}
+		_, err = tx.Exec(
 			`INSERT INTO media (message_id, kind, mime, path, bytes, duration_ms, transcript,
          frames_json, view_once, error, processed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -62,10 +76,7 @@ func (s *Store) SaveMedia(a domain.MediaArtifact) error {
          view_once = excluded.view_once, error = excluded.error,
          processed_at = excluded.processed_at`,
 			a.MessageID, string(a.Kind), a.Mime, a.Path, a.Bytes, a.DurationMs, a.Transcript,
-			frames, b2i(a.ViewOnce), a.Error, s.nowMs()); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`UPDATE messages SET media_state = ? WHERE id = ?`, string(mediaStateFor(a.Error)), a.MessageID)
+			frames, b2i(a.ViewOnce), a.Error, s.nowMs())
 		return err
 	})
 }
@@ -545,27 +556,15 @@ func (s *Store) queryCalls(q string, arg any) ([]domain.CallRecord, error) {
 // index follows by trigger). It returns how many messages left and the files that were on
 // disk, for the caller to remove.
 func (s *Store) DeleteMessagesBefore(before int64) (int, []domain.MediaFiles, error) {
-	files := make([]domain.MediaFiles, 0)
+	var files []domain.MediaFiles
 	deleted := 0
 	err := s.tx(func(tx *sql.Tx) error {
-		rows, err := tx.Query(
+		var err error
+		files, err = scanMediaFiles(tx.Query(
 			`SELECT md.message_id, md.path, md.frames_json
            FROM media md JOIN messages m ON m.id = md.message_id
-          WHERE m.ts < ?`, before)
+          WHERE m.ts < ?`, before))
 		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var id string
-			var path, frames *string
-			if err := rows.Scan(&id, &path, &frames); err != nil {
-				rows.Close()
-				return err
-			}
-			files = append(files, domain.MediaFiles{MessageID: id, Path: deref(path), FramePaths: parseFramePaths(frames)})
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM media WHERE message_id IN (SELECT id FROM messages WHERE ts < ?)`, before); err != nil {
@@ -579,8 +578,10 @@ func (s *Store) DeleteMessagesBefore(before int64) (int, []domain.MediaFiles, er
 		if err != nil {
 			return err
 		}
-		deleted, err = changes(res)
-		return err
+		if deleted, err = changes(res); err != nil || deleted == 0 {
+			return err
+		}
+		return dropDeletedWords(tx)
 	})
 	if err != nil {
 		return 0, nil, err
@@ -591,10 +592,15 @@ func (s *Store) DeleteMessagesBefore(before int64) (int, []domain.MediaFiles, er
 // MediaFilesProcessedBefore lists media with a file on disk processed before before:
 // retention candidates, oldest first.
 func (s *Store) MediaFilesProcessedBefore(before int64, limit int) ([]domain.MediaFiles, error) {
-	rows, err := s.r.Query(
+	return scanMediaFiles(s.r.Query(
 		`SELECT message_id, path, frames_json FROM media
         WHERE path IS NOT NULL AND path != '' AND processed_at < ?
-        ORDER BY processed_at LIMIT ?`, before, limit)
+        ORDER BY processed_at LIMIT ?`, before, limit))
+}
+
+// scanMediaFiles reads and closes rows of message_id, path and frames_json. It takes the
+// result of a Query as it comes.
+func scanMediaFiles(rows *sql.Rows, err error) ([]domain.MediaFiles, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -602,11 +608,11 @@ func (s *Store) MediaFilesProcessedBefore(before int64, limit int) ([]domain.Med
 	out := make([]domain.MediaFiles, 0)
 	for rows.Next() {
 		var f domain.MediaFiles
-		var frames *string
-		if err := rows.Scan(&f.MessageID, &f.Path, &frames); err != nil {
+		var path, frames *string
+		if err := rows.Scan(&f.MessageID, &path, &frames); err != nil {
 			return nil, err
 		}
-		f.FramePaths = parseFramePaths(frames)
+		f.Path, f.FramePaths = deref(path), parseFramePaths(frames)
 		out = append(out, f)
 	}
 	return out, rows.Err()

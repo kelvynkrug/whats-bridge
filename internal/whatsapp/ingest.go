@@ -607,6 +607,30 @@ func (c *Conn) forgetSavedName(ctx context.Context, cl waClient, jid, alt types.
 	}
 }
 
+// ForgetContact clears the names the session store keeps for a person, given by all of their
+// addresses. Without it, syncContactNames would bring a deleted contact back on the next
+// connection. It needs the paired session, which also knows the LID of a phone.
+func (c *Conn) ForgetContact(ctx context.Context, addresses ...string) error {
+	cl, err := c.requireClient()
+	if err != nil {
+		return err
+	}
+	if !cl.HasSession() {
+		return ErrNotConnected
+	}
+	jids := make([]types.JID, 0, len(addresses))
+	for _, addr := range addresses {
+		jid, err := types.ParseJID(addr)
+		if err != nil {
+			return err
+		}
+		jids = append(jids, jid)
+	}
+	c.namesMu.Lock()
+	defer c.namesMu.Unlock()
+	return cl.ForgetContactNames(ctx, jids)
+}
+
 // jidStrings returns the non-empty JIDs, as stored in contacts.
 func jidStrings(jids ...types.JID) []string {
 	var out []string

@@ -67,6 +67,8 @@ type Gate interface {
 	// behind the same two steps as a send.
 	DraftProfile(ctx context.Context, in domain.ProfileChangeInput, agent string) (domain.ProfileDraft, error)
 	ConfirmProfile(ctx context.Context, token, agent string) (domain.ProfileChangeDone, error)
+	// ForgetChat deletes the stored conversation with a person. WhatsApp keeps its own.
+	ForgetChat(ctx context.Context, chatJID, agent string) (domain.ForgottenChat, error)
 	Snapshot(ctx context.Context) (domain.GateSnapshot, error)
 	// CheckNotBlocked returns the BLOCKED error when jid is on the blocklist.
 	CheckNotBlocked(ctx context.Context, jid, agent, stage string) error

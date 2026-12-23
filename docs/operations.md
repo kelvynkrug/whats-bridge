@@ -143,6 +143,24 @@ Retention runs at boot and every 6 hours. `0` disables an item.
 The audit log is never deleted, and retention never touches files outside the media
 folder.
 
+To delete the conversation with one person now, for example when they ask for it:
+
+```bash
+curl -X POST -H "Authorization: Bearer $(whats-bridge token)" \
+  "http://127.0.0.1:7790/chats/5511999998888@s.whatsapp.net/forget"
+```
+
+It cannot be undone, and it does not reach WhatsApp or your backups of `wa.db`. See
+[`http-api.md`](http-api.md#post-chatsjidforget) for what stays.
+
+Versions before this route left the text of deleted messages in the free space of `wa.db`.
+Clear it once, with the daemon stopped and up to twice the size of the file in free disk:
+
+```bash
+sqlite3 ~/.whats-bridge/wa.db \
+  "PRAGMA secure_delete=ON; VACUUM; INSERT INTO messages_fts(messages_fts) VALUES('rebuild'); INSERT INTO media_fts(media_fts) VALUES('rebuild');"
+```
+
 ## Search index
 
 Search uses SQLite FTS5 indexes kept up to date by triggers. The daemon never runs

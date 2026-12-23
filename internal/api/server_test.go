@@ -129,6 +129,13 @@ type stubGate struct {
 	confirmErr    error
 	blocked       map[string]bool
 	confirmedByID []string
+	forgetErr     error
+	forgotten     []string
+}
+
+func (g *stubGate) ForgetChat(_ context.Context, chatJID, agent string) (domain.ForgottenChat, error) {
+	g.forgotten = append(g.forgotten, chatJID+" "+agent)
+	return domain.ForgottenChat{ChatJIDs: []string{chatJID}, Messages: 2, MediaFiles: 1}, g.forgetErr
 }
 
 func (g *stubGate) CheckNotBlocked(_ context.Context, jid, _, _ string) error {

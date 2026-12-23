@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kelvynkrug/whats-bridge/internal/apperr"
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 )
 
@@ -64,6 +65,21 @@ func TestContactProfileRoute(t *testing.T) {
 	want := `{"jid":"1@lid","business":{"name":"Padaria","address":null,"email":null,"categories":[],"timezone":null,"hours":[]},"photoStatus":"none","photoPath":null}`
 	if rec := call(t, s, "GET", "/contacts/1%40lid/profile", ""); rec.Code != 200 || rec.Body.String() != want {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestForgetRoute(t *testing.T) {
+	g := &stubGate{}
+	s := newTestServer(t, func(d *Deps) { d.Gate = g })
+	if rec := call(t, s, "POST", "/chats/1%40lid/forget", ""); rec.Code != 200 || rec.Body.String() != `{"chatJids":["1@lid"],"messages":2,"mediaFiles":1}` {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(g.forgotten) != 1 || g.forgotten[0] != "1@lid unknown" {
+		t.Errorf("calls %q", g.forgotten)
+	}
+	g.forgetErr = apperr.Conflict("SEND_IN_PROGRESS", "wait")
+	if rec := call(t, s, "POST", "/chats/1%40lid/forget", ""); rec.Code != 409 || errorCode(t, rec) != "SEND_IN_PROGRESS" {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 

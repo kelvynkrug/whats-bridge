@@ -353,6 +353,11 @@ type goldenGate struct{ r *replay }
 
 func (f goldenGate) CheckNotBlocked(context.Context, string, string, string) error { return nil }
 
+// ForgetChat has no golden case: the route did not exist in the original server.
+func (f goldenGate) ForgetChat(context.Context, string, string) (domain.ForgottenChat, error) {
+	return domain.ForgottenChat{}, errors.New("unexpected ForgetChat in a golden case")
+}
+
 func (f goldenGate) Draft(ctx context.Context, in domain.DraftInput, agent string) (domain.SendDraft, error) {
 	f.r.trace(ctx)
 	c := f.r.take("gate", "draft", in, callCtx(agent))

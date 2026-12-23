@@ -1030,6 +1030,15 @@ Runs at boot and every 6 hours.
   elsewhere. The transcript and keyframes are found next to the stored file through the
   same path function the processor writes with.
 
+`POST /chats/:jid/forget` deletes the conversation with one person at once
+([ADR 0019](adr/0019-forget-the-conversation-with-a-person.md)). It goes through the gate, which
+holds its lock so that no draft or confirm runs meanwhile, clears the names in the session
+store, deletes the rows in one transaction (`internal/store/forget.go`), then the files, and
+truncates the write-ahead log.
+
+A deleted text also leaves the file: the writer runs with `secure_delete`, and both retention
+and the forget route merge the FTS5 indexes, which keep the words until then.
+
 ## Events (SSE)
 
 `GET /events` streams new messages to anyone who needs to react without polling: a
@@ -1182,7 +1191,7 @@ The Baileys `auth/` directory is never read: the new daemon pairs as a new devic
   `draft.created`, `draft.expired`, `send.confirmed`, `send.completed`, `send.cancelled`,
   `send.failed`, `send.blocked`, `message.edited`, `message.deleted`,
   `media.materialized`, `session.paired`, `session.lost`, `alias.set`, `profile.changed`,
-  `chat.organized`, `chat.labeled` and the `autoreply.*` ones.
+  `chat.organized`, `chat.labeled`, `chat.forgotten` and the `autoreply.*` ones.
 
 ## Security rule for the whole project
 

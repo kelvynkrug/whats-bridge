@@ -397,6 +397,14 @@ type CallRecord struct {
 	Error      *string    `json:"error"`
 }
 
+// ForgottenChat is what POST /chats/:jid/forget deleted.
+type ForgottenChat struct {
+	// ChatJIDs are the addresses known for the person.
+	ChatJIDs   []string `json:"chatJids"`
+	Messages   int      `json:"messages"`
+	MediaFiles int      `json:"mediaFiles"`
+}
+
 // AuditAction is the kind of an audit event.
 type AuditAction string
 
@@ -418,6 +426,7 @@ const (
 	AuditProfileChanged    AuditAction = "profile.changed"
 	AuditChatOrganized     AuditAction = "chat.organized"
 	AuditChatLabeled       AuditAction = "chat.labeled"
+	AuditChatForgotten     AuditAction = "chat.forgotten"
 	AuditAutoReplySent     AuditAction = "autoreply.sent"
 	AuditAutoReplyRefused  AuditAction = "autoreply.refused"
 	AuditAutoReplyPaused   AuditAction = "autoreply.paused"

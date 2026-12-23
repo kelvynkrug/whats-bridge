@@ -124,6 +124,9 @@ type Connection interface {
 	LabelChat(ctx context.Context, chatJID string, add, remove []string) (domain.LabelChange, error)
 	// CreateLabels creates the labels the account does not have yet and returns them.
 	CreateLabels(ctx context.Context, names []string) ([]domain.Label, error)
+	// ForgetContact clears the names the session keeps for a person, given by all of their
+	// addresses. It fails without a paired session.
+	ForgetContact(ctx context.Context, addresses ...string) error
 	// ReachoutBlocked reports whether WhatsApp restricts the account from starting
 	// conversations, and until when (epoch ms, nil when open ended).
 	ReachoutBlocked() (bool, *int64)
@@ -201,6 +204,8 @@ type runningSend struct {
 	cancel context.CancelCauseFunc
 	chat   string
 	auto   bool
+	// consultFor is the person a question to the owner is about, "" on any other send.
+	consultFor string
 }
 
 // quotaCheck is the WhatsApp side of the first-contact limits, fetched before taking the
@@ -301,33 +306,40 @@ func NewChatQuotaExhausted(q domain.NewChatQuota) bool {
 	return *q.Total-*q.Used <= reserve
 }
 
-// IsBlocked checks the blocklist (non-negotiable defaults plus blocklist.json) for each
-// jid and for the other addresses of the same person: the LID or phone WhatsApp maps it
-// to, and the phone or LID recorded for it in contacts or in a group's member list.
-// Blocking either address of a person blocks both.
+// IsBlocked checks the blocklist (non-negotiable defaults plus blocklist.json) for every
+// address of the person behind each jid: blocking either address of a person blocks both.
 func (g *Gate) IsBlocked(ctx context.Context, jids ...string) (BlockResult, error) {
-	seen := map[string]bool{}
-	check := func(jid string) BlockResult {
-		if jid == "" || seen[jid] {
-			return BlockResult{}
-		}
-		seen[jid] = true
-		return g.blocklist.IsBlocked(jid)
+	addresses, err := g.addressesOf(ctx, jids...)
+	if err != nil {
+		return BlockResult{}, err
 	}
+	for _, addr := range addresses {
+		if res := g.blocklist.IsBlocked(addr); res.Blocked {
+			return res, nil
+		}
+	}
+	return BlockResult{}, nil
+}
+
+// addressesOf returns each jid and the other addresses of the same person: the LID or phone
+// WhatsApp maps it to, and the phone or LID recorded for it in contacts or in a group's
+// member list.
+func (g *Gate) addressesOf(ctx context.Context, jids ...string) ([]string, error) {
+	var out []string
 	for _, jid := range jids {
 		for _, addr := range []string{jid, g.conn.CanonicalChat(ctx, jid), g.conn.OtherAddress(ctx, jid)} {
 			others, err := g.store.EquivalentJIDs(addr)
 			if err != nil {
-				return BlockResult{}, err
+				return nil, err
 			}
-			for _, c := range append([]string{addr}, others...) {
-				if res := check(c); res.Blocked {
-					return res, nil
+			for _, a := range append([]string{addr}, others...) {
+				if a != "" && !slices.Contains(out, a) {
+					out = append(out, a)
 				}
 			}
 		}
 	}
-	return BlockResult{}, nil
+	return out, nil
 }
 
 // QuotaState is the WhatsApp new-conversation quota as last seen: "blocked" when WhatsApp
@@ -1233,8 +1245,12 @@ func (g *Gate) confirm(ctx context.Context, token string, urgent bool, acknowled
 	}
 
 	sendCtx, cancel := context.WithCancelCause(logx.WithTraceID(context.Background(), traceID))
+	running := &runningSend{cancel: cancel, chat: jid, auto: auto}
+	if payload.Grant != nil {
+		running.consultFor = payload.Grant.ConsultFor
+	}
 	g.runMu.Lock()
-	g.running[sendID] = &runningSend{cancel: cancel, chat: jid, auto: auto}
+	g.running[sendID] = running
 	g.runMu.Unlock()
 
 	detail := map[string]any{"sendId": sendID}

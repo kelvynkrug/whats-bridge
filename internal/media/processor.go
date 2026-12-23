@@ -79,7 +79,8 @@ type Store interface {
 	GetMessage(id string) (*domain.StoredMessage, error)
 	GetRawJSON(id string) (string, error)
 	GetMedia(messageID string) (*domain.MediaArtifact, error)
-	// SaveMedia upserts the artifact and keeps messages.media_state coherent with it.
+	// SaveMedia upserts the artifact and keeps messages.media_state coherent with it. It
+	// stores nothing and returns store.ErrMessageGone when the message is not stored.
 	SaveMedia(a domain.MediaArtifact) error
 }
 
@@ -508,7 +509,8 @@ func (p *Processor) extractFrames(ctx context.Context, videoPath, framesDir stri
 	return paths, ""
 }
 
-// finish persists the artifact (always, errors included) and logs the outcome.
+// finish persists the artifact (errors included) and logs the outcome. When the message left
+// while the media was on its way, the files go too.
 func (p *Processor) finish(artifact domain.MediaArtifact, state string) (domain.MediaArtifact, error) {
 	artifact = normalize(artifact)
 	// A known transcript is never lost: when retention deleted the file and the new
@@ -523,7 +525,12 @@ func (p *Processor) finish(artifact domain.MediaArtifact, state string) (domain.
 			artifact.Transcript = &t
 		}
 	}
-	if err := p.store.SaveMedia(artifact); err != nil {
+	if err := p.store.SaveMedia(artifact); errors.Is(err, store.ErrMessageGone) {
+		if err := store.RemoveMediaFiles(domain.MediaFiles{MessageID: artifact.MessageID, Path: artifact.Path}, p.cfg.MediaDir); err != nil {
+			return domain.MediaArtifact{}, err
+		}
+		return failed(artifact.MessageID, artifact.Kind, artifact.Mime, artifact.ViewOnce, CodeRawUnavailable), nil
+	} else if err != nil {
 		return domain.MediaArtifact{}, err
 	}
 	if state == "ready" && artifact.Error == nil {

@@ -58,6 +58,7 @@ type fakeConn struct {
 	createdLabels []string
 	// sendStarted, when set, receives each text right before SendText returns.
 	sendStarted chan string
+	forgetErr   error
 	// record, when set, stores each sent text like the real connection does.
 	record func(chatJID, id, text string)
 }
@@ -234,6 +235,16 @@ func (f *fakeConn) LabelChat(_ context.Context, chatJID string, add, remove []st
 		}
 	}
 	return change, nil
+}
+
+func (f *fakeConn) ForgetContact(_ context.Context, addresses ...string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.forgetErr != nil {
+		return f.forgetErr
+	}
+	f.calls = append(f.calls, "forget "+strings.Join(addresses, " "))
+	return nil
 }
 
 func (f *fakeConn) ReachoutBlocked() (bool, *int64) {

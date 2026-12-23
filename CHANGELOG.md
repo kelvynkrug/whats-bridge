@@ -93,9 +93,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `missing` event in `GET /events`: a message arrived without content and the phone did not
   send it within a minute (ADR 0015).
+- `POST /chats/:jid/forget`: deletes the conversation with a person from the daemon, with its
+  media files, drafts, names and what the autoreply mode asked the owner about them (ADR 0019).
 
 ### Changed
 
+- A message deleted by retention or by `POST /chats/:jid/forget` also leaves the free pages and
+  the search index of `wa.db`. What older versions already deleted needs one `VACUUM`
+  (`docs/operations.md`).
 - Messages sent to a chat with disappearing messages on now disappear too, like the ones
   sent from the phone.
 - Sends go out one at a time, with a random wait of 60 to 90 seconds before a send to

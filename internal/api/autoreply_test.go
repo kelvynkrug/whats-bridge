@@ -157,6 +157,7 @@ func TestAutoReplyTokenOnlyOnItsRoute(t *testing.T) {
 		{"GET", "/chats"}, {"GET", "/messages?chat=x"}, {"GET", "/events"}, {"POST", "/send/draft"},
 		{"POST", "/send/confirm"}, {"GET", "/gate"}, {"POST", "/gate/drafts/x/confirm"}, {"GET", "/auto"},
 		{"POST", "/auto/pause"}, {"POST", "/auto/resume"}, {"GET", "/auto/chats"}, {"POST", "/auto/chats/x/resume"},
+		{"POST", "/chats/x/forget"},
 		{"GET", "/metrics/audit"}, {"GET", "/session"}, {"GET", "/nope"},
 	} {
 		rec := callAs(t, s, autoToken, route[0], route[1], "")
