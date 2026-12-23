@@ -24,6 +24,7 @@ the context, the decision and its consequences. For how the system works today, 
 | [0015](0015-ask-the-phone-for-what-the-daemon-lacks.md) | Ask the phone for what the daemon lacks | Accepted |
 | [0016](0016-organize-chats-and-label-their-stage.md) | Organize chats and label their stage | Accepted |
 | [0017](0017-create-the-labels-of-the-stages-from-the-command-line.md) | Create the labels of the stages from the command line | Accepted |
+| [0018](0018-reactions-in-the-autoreply-mode.md) | Reactions in the autoreply mode | Accepted |
 
 ## Adding a record
 

@@ -56,10 +56,11 @@ var migrationSteps = []func(tx *sql.Tx) error{
 	migrateReceiptsAndTimers,
 	migrateLabelsAndMarks,
 	migrateSilentUnread,
+	migrateAutoReactions,
 }
 
 // SchemaLatest is the schema version Migrate brings the database to.
-const SchemaLatest = 13
+const SchemaLatest = 14
 
 // Migrate evolves the schema by version (PRAGMA user_version). Each step runs once, in
 // order, inside a transaction that also records the new version. Databases created before
@@ -406,6 +407,18 @@ func migrateSilentUnread(tx *sql.Tx) error {
              AND (type = 'reaction' OR (type = 'unknown'
                   AND CASE WHEN json_valid(raw_json) THEN ` + strings.Join(paths, " OR ") + ` ELSE 0 END)))
         WHERE unread_count > 0`)
+	return err
+}
+
+// migrateAutoReactions is step 14: the messages the autoreply mode reacted to (ADR 0018), so
+// each gets one reaction and a follow-up knows the message was dealt with.
+func migrateAutoReactions(tx *sql.Tx) error {
+	_, err := tx.Exec(`
+      CREATE TABLE IF NOT EXISTS autoreply_reactions (
+        message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, message_ts INTEGER NOT NULL,
+        created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_autoreply_reactions_chat ON autoreply_reactions(chat_jid, message_ts);
+    `)
 	return err
 }
 

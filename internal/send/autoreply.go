@@ -208,6 +208,7 @@ const (
 	kindReply    = ""
 	kindFollowUp = "followup"
 	kindStage    = "stage"
+	kindReaction = "reaction"
 )
 
 // admit runs the checks every send of the mode starts with: the mode on and not paused (and
@@ -456,9 +457,10 @@ func isApprovalText(text *string) bool {
 }
 
 // checkInbound is the rule that the mode only answers: the latest message of the chat is
-// from the other person, recent, and not answered yet.
+// from the other person, recent, and not answered yet. A reaction, from either side, is not a
+// message here.
 func (a *AutoReply) checkInbound(jid string, now int64) (*apperr.Error, error) {
-	latest, err := a.g.store.ListMessages(jid, 1, nil)
+	latest, err := a.g.store.LatestChatMessages(jid, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -608,9 +610,10 @@ func (a *AutoReply) chatView(jid string, now int64) (domain.AutoReplyChatView, e
 }
 
 // ObserveMessage looks at a new message from WhatsApp (the phone or another linked
-// device). A message from the account that the mode did not send is a human taking over.
+// device). A message from the account that the mode did not send is a human taking over; a
+// reaction is not a message here.
 func (a *AutoReply) ObserveMessage(m domain.StoredMessage) {
-	if !a.cfg.Enabled || !m.FromMe || !isDirectChat(m.ChatJID) {
+	if !a.cfg.Enabled || !m.FromMe || m.Type == domain.TypeReaction || !isDirectChat(m.ChatJID) {
 		return
 	}
 	auto, err := a.g.store.IsAutoReplyMessage(m.ID)

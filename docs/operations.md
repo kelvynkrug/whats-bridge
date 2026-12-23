@@ -211,7 +211,7 @@ from the API token in `token`, and logs a warning that the mode is on (with the 
 token, never the token). If the file has a mode other than `600`, the daemon fixes it at
 boot and logs a warning; `whats-bridge doctor` checks it too. Give that file to the program
 that answers, and only to it. The token works only on `POST /auto/reply`,
-`POST /auto/follow-up` and `POST /auto/stage`, and those routes take no other token. Never
+`POST /auto/follow-up`, `POST /auto/stage` and `POST /auto/react`, and those routes take no other token. Never
 paste it into a prompt, an MCP configuration or a chat: the language model that writes the
 replies must not hold it. To change the token, stop the daemon, delete the file and start it
 again with the mode on.

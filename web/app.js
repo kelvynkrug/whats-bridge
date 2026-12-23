@@ -1914,7 +1914,8 @@
     'profile.changed': ['i-tag', 'info'],
     'chat.organized': ['i-tag', ''],
     'chat.labeled': ['i-tag', ''],
-    'autoreply.stage': ['i-tag', 'info']
+    'autoreply.stage': ['i-tag', 'info'],
+    'autoreply.reacted': ['i-check', 'ok']
   };
 
   function renderAudit(events) {
@@ -1939,7 +1940,8 @@
       if (ev.chatJid) bits.push(maskPhone(ev.chatJid));
       if (ev.detail && typeof ev.detail === 'object') {
         var note = ev.detail.reason || ev.detail.note || ev.detail.message || ev.detail.alias ||
-          (ev.action === 'autoreply.stage' || ev.action === 'chat.organized' ? ev.detail.stage || ev.detail.action : '');
+          (ev.action === 'autoreply.stage' || ev.action === 'chat.organized' ? ev.detail.stage || ev.detail.action : '') ||
+          (ev.action === 'autoreply.reacted' ? ev.detail.emoji : '');
         if (note) bits.push(String(note));
       }
       mid.appendChild(el('div', 't2', bits.join(' · ') || '-'));

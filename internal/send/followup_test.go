@@ -294,6 +294,31 @@ func TestFollowUpStopsAfterTwoWithoutAnAnswer(t *testing.T) {
 	e.waitSend(sendID)
 }
 
+func TestFollowUpAfterTheModeReacted(t *testing.T) {
+	e := newFollowUpEnv(t, nil)
+	e.inbound("in-2", customer, 2*dayMinutes)
+	m, err := e.store.GetMessage("in-2")
+	if err != nil || m == nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.store.ReserveAutoReaction(m.ID, customer, m.TS, m.TS); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	sendID, err := e.followUp(customer, "Oi, conseguiu testar?")
+	if err != nil {
+		t.Fatalf("a message the mode reacted to holds back the follow-up: %v", err)
+	}
+	e.waitSend(sendID)
+
+	e = newFollowUpEnv(t, nil)
+	if ok, err := e.store.ReserveAutoReaction("old", customer, 1, 1); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	e.inbound("in-2", customer, 2*dayMinutes)
+	_, err = e.followUp(customer, "Oi, conseguiu testar?")
+	e.wantFollowUpRefused(err, "AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND")
+}
+
 func TestFollowUpIgnoresReactions(t *testing.T) {
 	e := newFollowUpEnv(t, nil)
 	e.message("react-in", customer, 2*dayMinutes, func(m *domain.StoredMessage) {

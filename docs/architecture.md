@@ -560,7 +560,7 @@ are therefore typed in whats-bridge. Parity tests record each case.
 
 ### Schema (`wa.db`, exact)
 
-This is the schema after migration 13. Column order and names match the original schema,
+This is the schema after migration 14. Column order and names match the original schema,
 which is what makes the importer and the golden tests possible.
 
 ```sql
@@ -657,6 +657,12 @@ CREATE INDEX IF NOT EXISTS idx_autoreply_followups_chat ON autoreply_followups(c
 CREATE INDEX IF NOT EXISTS idx_autoreply_followups_created ON autoreply_followups(created_at);
 CREATE INDEX IF NOT EXISTS idx_autoreply_messages_ts ON autoreply_messages(ts);
 CREATE INDEX IF NOT EXISTS idx_autoreply_consults_created ON autoreply_consults(created_at);
+
+-- migration 14: the messages the autoreply mode reacted to (ADR 0018)
+CREATE TABLE IF NOT EXISTS autoreply_reactions (
+  message_id TEXT PRIMARY KEY, chat_jid TEXT NOT NULL, message_ts INTEGER NOT NULL,
+  created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_autoreply_reactions_chat ON autoreply_reactions(chat_jid, message_ts);
 
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, trace_id TEXT,
@@ -885,7 +891,7 @@ The gate reports sent messages and finished sends to an `Observer` (the mode), a
 WhatsApp layer reports messages from the phone through `OnMessage`; both only add the
 `autoreply.takeover` audit event and the log line. A finished send that failed feeds the
 automatic pause (5 attempts and more than 20% failed in 10 minutes). The HTTP layer accepts
-the mode's token only on `/auto/reply`, `/auto/follow-up` and `/auto/stage`, compared in
+the mode's token only on `/auto/reply`, `/auto/follow-up`, `/auto/stage` and `/auto/react`, compared in
 constant time, and records an API token call that claims `X-WA-Agent: autoreply` as `unknown`.
 
 A reply can wait in the queue for its turn. `runSend` asks the observer

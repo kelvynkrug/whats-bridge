@@ -53,7 +53,8 @@ func (a *AutoReply) FollowUp(ctx context.Context, in domain.FollowUpInput) (stri
 
 // checkFollowUp is the rule of the follow-up: a person's chat other than the owner's, where
 // the person wrote in the last WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS, the account already
-// answered and the person did not write after that answer, with fewer than
+// answered and the person did not write after that answer (or the mode reacted to what they
+// wrote), with fewer than
 // WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED follow-ups delivered since the person last wrote,
 // nothing of the mode on its way, and outside quiet hours.
 func (a *AutoReply) checkFollowUp(ctx context.Context, jid string, now int64) (*apperr.Error, error) {
@@ -82,7 +83,11 @@ func (a *AutoReply) checkFollowUp(ctx context.Context, jid string, now int64) (*
 		return autoRefusal(http.StatusConflict, "AUTOREPLY_FOLLOWUP_NOT_ANSWERED",
 			"the account never answered this chat; a follow-up only picks up a conversation already answered"), nil
 	}
-	if *inbound > *outbound {
+	waiting, err := a.personWroteLast(jid)
+	if err != nil {
+		return nil, err
+	}
+	if waiting {
 		return autoRefusal(http.StatusConflict, "AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND",
 			"the person wrote after the account's last message: answer it with POST /auto/reply"), nil
 	}
@@ -112,14 +117,18 @@ func (a *AutoReply) checkFollowUp(ctx context.Context, jid string, now int64) (*
 }
 
 // personWroteLast reports whether the person's latest message in jid came after the
-// account's latest one.
+// account's latest one and got no reaction of the mode, which settles it (ADR 0018).
 func (a *AutoReply) personWroteLast(jid string) (bool, error) {
 	inbound, err := a.g.store.LastInboundMessageAt(jid)
 	if err != nil || inbound == nil {
 		return false, err
 	}
 	outbound, err := a.g.store.LastOutboundMessageAt(jid)
-	return outbound == nil || *inbound > *outbound, err
+	if err != nil || (outbound != nil && *inbound <= *outbound) {
+		return false, err
+	}
+	reacted, err := a.g.store.LastAutoReactedMessageAt(jid)
+	return reacted == nil || *reacted < *inbound, err
 }
 
 // followUpQuietHours refuses a follow-up in quiet hours, with how long until they end, so

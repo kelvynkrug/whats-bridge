@@ -36,7 +36,7 @@ missing or wrong token is `401 UNAUTHORIZED`.
 
 The [autoreply mode](#autoreply) has a token of its own, in
 `$WA_BRIDGE_HOME/autoreply-token`. It is accepted only on `POST /auto/reply`,
-`POST /auto/follow-up` and `POST /auto/stage`, and those routes accept nothing else: the API
+`POST /auto/follow-up`, `POST /auto/stage` and `POST /auto/react`, and those routes accept nothing else: the API
 token there is `403 AUTOREPLY_TOKEN_REQUIRED`, and the autoreply token on any other route is
 `403 AUTOREPLY_TOKEN_NOT_ALLOWED`.
 
@@ -95,8 +95,8 @@ versions; do not parse it. `detail` is present only for some codes.
 | `MENTION_NOT_GROUP_CHAT` | 400 | `/send/draft` | `mentions` in a one-to-one chat |
 | `MEDIA_PATH_FORBIDDEN` | 400 | `/send/draft`, `/send/confirm`, `/gate/drafts/:id/confirm` | `mediaPath` resolves (symlinks included) to a file inside the state folder (`WA_BRIDGE_HOME`) outside its `media/` folder, such as `token` or `session.db` |
 | `UNAUTHORIZED` | 401 | any route | token missing or wrong |
-| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply`, `/auto/follow-up`, `/auto/stage` | called with the API token; the route takes only the autoreply token |
-| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply`, `/auto/follow-up` and `/auto/stage` | called with the autoreply token |
+| `AUTOREPLY_TOKEN_REQUIRED` | 403 | `/auto/reply`, `/auto/follow-up`, `/auto/stage`, `/auto/react` | called with the API token; the route takes only the autoreply token |
+| `AUTOREPLY_TOKEN_NOT_ALLOWED` | 403 | any route but `/auto/reply`, `/auto/follow-up`, `/auto/stage` and `/auto/react` | called with the autoreply token |
 | `BLOCKED` | 403 | drafts, confirms and react | destination is on the blocklist (built-in defaults or `blocklist.json`) |
 | `NOT_OWN_MESSAGE` | 403 | edit and delete | the target message was not sent by this account |
 | `NOT_FOUND` | 404 | several | no contact matched `to`, unknown message id (react, edit, delete), unknown chat or contact (labels, organize, profile), unknown `sendId`, or unknown route |
@@ -191,6 +191,7 @@ problem is in `MediaArtifact.error`:
 | POST | `/auto/reply` | `{ chatJid, text, replyToMessageId? }` | `{ sendId, etaMs }` (autoreply token only) |
 | POST | `/auto/follow-up` | `{ chatJid, text }` | `{ sendId, etaMs }` (autoreply token only) |
 | POST | `/auto/stage` | `{ chatJid, stage }` | `{ chatJid, stage, removed, changed }` (autoreply token only) |
+| POST | `/auto/react` | `{ chatJid, messageId, emoji }` | `{ chatJid, messageId, emoji }` (autoreply token only) |
 | POST | `/auto/stages/labels` | | `{ created }` |
 | GET | `/auto` | `?chat=<jid>` | `AutoReplyStatus` with `chat` |
 | POST | `/auto/pause` | | `AutoReplyStatus` |
@@ -1042,7 +1043,7 @@ with `detail.kind: "followup"`:
 | `AUTOREPLY_FOLLOWUP_NEVER_INBOUND` | 409 | the person never wrote in this chat: a follow-up never starts a conversation |
 | `AUTOREPLY_FOLLOWUP_INBOUND_STALE` | 409 | the person's latest message is older than `WA_AUTOREPLY_FOLLOWUP_INBOUND_DAYS`. `detail.ageMs` and `detail.windowMs` |
 | `AUTOREPLY_FOLLOWUP_NOT_ANSWERED` | 409 | the account never sent a message in this chat (neither the mode nor a human) |
-| `AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND` | 409 | the person wrote after the account's latest message: that is a reply, for `/auto/reply` |
+| `AUTOREPLY_FOLLOWUP_UNANSWERED_INBOUND` | 409 | the person wrote after the account's latest message and the mode did not react to it: that is a reply, for `/auto/reply` |
 | `AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT` | 409 | the chat already got `WA_AUTOREPLY_FOLLOWUP_MAX_UNANSWERED` follow-ups (2 by default) since the person last wrote: wait for an answer. `detail.sent` and `detail.max` |
 | `AUTOREPLY_FOLLOWUP_IN_FLIGHT` | 409 | a send of the mode to this chat is still queued or sending |
 | `AUTOREPLY_FOLLOWUP_QUIET_HOURS` | 409 | inside `WA_QUIET_HOURS`. `detail.retryAfterMs` is how long until they end and `detail.endsAt` when (Unix ms): try again then |
@@ -1053,7 +1054,8 @@ Any message from the account counts as an answer: one the mode sent or one a hum
 from the phone or the dashboard (once the takeover pause is over). A reaction is not a
 message here, on either side: a thumbs up from the phone is no answer of the account, and a
 reaction from the person neither counts as writing after the answer nor resets
-`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`. The gate's own errors can come back as for
+`AUTOREPLY_FOLLOWUP_UNANSWERED_LIMIT`. The one exception is the mode's own reaction
+(`POST /auto/react`): the message it is on counts as answered. The gate's own errors can come back as for
 `/auto/reply`.
 
 A follow-up is a send of the mode: it uses up `WA_AUTOREPLY_PER_HOUR`,
@@ -1093,6 +1095,31 @@ as a reply is with `AUTOREPLY_DISABLED`, `AUTOREPLY_PAUSED`, `AUTOREPLY_NOT_DIRE
 | `AUTOREPLY_STAGE_UNKNOWN` | 400 | the stage is not in the list (`detail.stages`) |
 | `AUTOREPLY_STAGE_LABEL_MISSING` | 409 | the account has no label with that name, or the labels were not read yet (`detail.synced: false`) |
 | `AUTOREPLY_NEW_CONTACT` | 409 | the person never wrote in this chat |
+
+### POST /auto/react
+
+Takes only the autoreply token. Reacts with an emoji to the latest message of a person, for
+one that asks for no answer ([ADR 0018](adr/0018-reactions-in-the-autoreply-mode.md)).
+
+```json
+{ "chatJid": "5511999998888@s.whatsapp.net", "messageId": "3AEB9C6D2F1A", "emoji": "🙏" }
+```
+
+It answers with the same three fields: `chatJid` is the canonical chat, and `emoji` is
+written as in the list. The emojis are 👍 🙏 ❤️ 😄 🎉 👏 👋, with or without the variation
+selector. Any other field in the body is `400 VALIDATION`.
+
+A reaction is not a send: it does not use up the limits of the mode, and there is at most one
+per message. It is refused as a reply is with `AUTOREPLY_DISABLED`, `AUTOREPLY_PAUSED`,
+`AUTOREPLY_NOT_DIRECT_CHAT`, `AUTOREPLY_BLOCKED`, `AUTOREPLY_CHAT_PAUSED`,
+`AUTOREPLY_TAKEOVER`, `AUTOREPLY_NOT_INBOUND`, `AUTOREPLY_INBOUND_STALE`,
+`AUTOREPLY_ALREADY_ANSWERED` (also when the mode or a human already reacted) and
+`AUTOREPLY_QUIET_HOURS`, and also with:
+
+| Code | HTTP | When |
+|---|---|---|
+| `AUTOREPLY_REACTION_EMOJI` | 400 | the emoji is not in the list (`detail.emojis`) |
+| `AUTOREPLY_REACTION_NOT_LATEST` | 409 | the message is not the latest of the chat, or was deleted |
 
 ### POST /auto/stages/labels
 
@@ -1262,8 +1289,9 @@ chat is `400 AUTOREPLY_NOT_DIRECT_CHAT`.
 | Action | When | `detail` |
 |---|---|---|
 | `autoreply.sent` | a reply or a follow-up was confirmed | `sendId`, `draftId`, `bubbles`, `replyToMessageId`, `owner: true` for a message to the owner's chat, and `consultFor` for a consultation, and `ownerApproval: true` with `ownerApprovalMessageId` for a reply the owner released, `kind: "followup"` for a follow-up |
-| `autoreply.refused` | a reply, a follow-up or a stage was refused | `code`, `scope` for `RATE_LIMITED`, `reason` when the refusal has one, `kind: "followup"` for a follow-up, `kind: "stage"` for a stage |
+| `autoreply.refused` | a reply, a follow-up, a stage or a reaction was refused | `code`, `scope` for `RATE_LIMITED`, `reason` when the refusal has one, `kind: "followup"` for a follow-up, `kind: "stage"` for a stage, `kind: "reaction"` for a reaction |
 | `autoreply.stage` | a chat changed stage | `stage`, `removed` |
+| `autoreply.reacted` | the mode reacted to a message | `messageId`, `emoji` |
 | `autoreply.labels_created` | the labels of stages were created on the account | `labels` |
 | `autoreply.paused` | the mode or a chat was paused | `scope` (`global` or `chat`), `reason`, and `pausedUntil` or the failure counts |
 | `autoreply.resumed` | the mode or a chat was resumed | `scope` |

@@ -236,6 +236,7 @@
       'audit.chat.organized': 'conversa organizada',
       'audit.chat.labeled': 'conversa etiquetada',
       'audit.autoreply.stage': 'estágio alterado pelo bot',
+      'audit.autoreply.reacted': 'bot reagiu a uma mensagem',
       'audit.outcome': '{label} · {outcome}',
 
       'status.ok': 'ok',
@@ -661,6 +662,7 @@
       'audit.chat.organized': 'chat organized',
       'audit.chat.labeled': 'chat labeled',
       'audit.autoreply.stage': 'stage changed by the bot',
+      'audit.autoreply.reacted': 'the bot reacted to a message',
       'audit.outcome': '{label} · {outcome}',
 
       'status.ok': 'ok',

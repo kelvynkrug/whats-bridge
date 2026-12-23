@@ -10,14 +10,15 @@ import (
 	"github.com/kelvynkrug/whats-bridge/internal/domain"
 )
 
-// The autoreply routes (ADR 0013, ADR 0014, ADR 0016). POST /auto/reply, POST
-// /auto/follow-up and POST /auto/stage take only the autoreply token; the others take the
-// API token, like every route.
+// The autoreply routes (ADR 0013, ADR 0014, ADR 0016, ADR 0018). POST /auto/reply, POST
+// /auto/follow-up, POST /auto/stage and POST /auto/react take only the autoreply token; the
+// others take the API token, like every route.
 
 const (
 	autoReplyPath = "/auto/reply"
 	followUpPath  = "/auto/follow-up"
 	stagePath     = "/auto/stage"
+	reactPath     = "/auto/react"
 	// AutoReplyAgent is the agent of every call made with the autoreply token.
 	AutoReplyAgent = "autoreply"
 	// maxPauseMinutes caps the minutes of a chat pause (a year).
@@ -29,6 +30,7 @@ type AutoReply interface {
 	Reply(ctx context.Context, in domain.AutoReplyInput) (sendID string, etaMs int64, err error)
 	FollowUp(ctx context.Context, in domain.FollowUpInput) (sendID string, etaMs int64, err error)
 	SetStage(ctx context.Context, in domain.StageInput) (domain.StageChange, error)
+	React(ctx context.Context, in domain.ReactionInput) (domain.ReactionResult, error)
 	CreateStageLabels(ctx context.Context, agent string) ([]string, error)
 	Status(ctx context.Context, chat string) (domain.AutoReplyStatus, *domain.AutoReplyChatView, error)
 	Chats(ctx context.Context) (domain.AutoReplyChats, error)
@@ -45,8 +47,9 @@ type autoStatusView struct {
 }
 
 // authorize decides who may call path: the autoreply token only on /auto/reply,
-// /auto/follow-up and /auto/stage, the API token everywhere else. The route the mux matched
-// counts too, so an escaped spelling of one is still that route. It returns nil when the call goes on.
+// /auto/follow-up, /auto/stage and /auto/react, the API token everywhere else. The route the
+// mux matched counts too, so an escaped spelling of one is still that route. It returns nil
+// when the call goes on.
 func (s *Server) authorize(path, header string, st *callState) *apperr.Error {
 	if isPublicPath(path) {
 		return nil
@@ -61,7 +64,7 @@ func (s *Server) authorize(path, header string, st *callState) *apperr.Error {
 	case reply && api:
 		return apperr.Forbidden("AUTOREPLY_TOKEN_REQUIRED", "this route only takes the autoreply token")
 	case auto:
-		return apperr.Forbidden("AUTOREPLY_TOKEN_NOT_ALLOWED", "the autoreply token is only accepted on POST /auto/reply, POST /auto/follow-up and POST /auto/stage")
+		return apperr.Forbidden("AUTOREPLY_TOKEN_NOT_ALLOWED", "the autoreply token is only accepted on POST /auto/reply, POST /auto/follow-up, POST /auto/stage and POST /auto/react")
 	case api:
 		// The name is the mode's: a call with the API token never records under it.
 		if strings.EqualFold(st.agent, AutoReplyAgent) {
@@ -74,7 +77,7 @@ func (s *Server) authorize(path, header string, st *callState) *apperr.Error {
 
 // isAutoTokenPath reports whether path is a route of the autoreply token.
 func isAutoTokenPath(path string) bool {
-	return path == autoReplyPath || path == followUpPath || path == stagePath
+	return path == autoReplyPath || path == followUpPath || path == stagePath || path == reactPath
 }
 
 func errAutoReplyDisabled() error {
@@ -178,6 +181,33 @@ func (s *Server) autoStage(_ http.ResponseWriter, r *http.Request) (any, error) 
 		return nil, err
 	}
 	return change, nil
+}
+
+func (s *Server) autoReact(_ http.ResponseWriter, r *http.Request) (any, error) {
+	obj, err := bodyRecord(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := onlyFields(obj, "a reaction", "chatJid", "messageId", "emoji"); err != nil {
+		return nil, err
+	}
+	var in domain.ReactionInput
+	for _, f := range []struct {
+		key string
+		dst *string
+	}{{"chatJid", &in.ChatJID}, {"messageId", &in.MessageID}, {"emoji", &in.Emoji}} {
+		if *f.dst, err = requireString(obj, f.key); err != nil {
+			return nil, err
+		}
+	}
+	if s.deps.AutoReply == nil {
+		return nil, errAutoReplyDisabled()
+	}
+	out, err := s.deps.AutoReply.React(r.Context(), in)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // autoStageLabels creates the labels of the stages that do not have one yet. It takes no

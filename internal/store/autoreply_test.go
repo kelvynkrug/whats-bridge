@@ -265,6 +265,28 @@ func TestMigration10AddsFollowUps(t *testing.T) {
 	}
 }
 
+func TestMigration14AddsAutoReactions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v13.db")
+	s := openAt(t, path)
+	ok(t, s.Close())
+	rawExec(t, path, `DROP TABLE autoreply_reactions`)
+
+	m := reopenAt(t, path, 13)
+	if ts := must(m.LastAutoReactedMessageAt(ana)); ts != nil {
+		t.Fatalf("last reacted %d", *ts)
+	}
+	if !must(m.ReserveAutoReaction("m1", ana, 100, 200)) || must(m.ReserveAutoReaction("m1", ana, 100, 300)) {
+		t.Fatal("a message is reserved once")
+	}
+	if ts := must(m.LastAutoReactedMessageAt(ana)); ts == nil || *ts != 100 {
+		t.Fatalf("last reacted %v", ts)
+	}
+	ok(t, m.ReleaseAutoReaction("m1"))
+	if !must(m.ReserveAutoReaction("m1", ana, 100, 400)) {
+		t.Fatal("a released message can be reserved again")
+	}
+}
+
 // A follow-up that failed counts only once it delivered a bubble.
 func TestFollowUpsThatFailed(t *testing.T) {
 	s := openTest(t)

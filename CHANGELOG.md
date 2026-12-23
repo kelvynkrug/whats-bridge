@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status` show the stages and which ones have no label on the account (ADR 0016).
 - `whats-bridge auto create-labels`: creates the labels of `WA_AUTOREPLY_STAGES` that the
   account does not have, backed by `POST /auto/stages/labels` (ADR 0017).
+- `POST /auto/react`: the autoreply mode reacts with an emoji of a closed list to the latest
+  message of a person, when it asks for no answer. A reaction from the phone no longer counts
+  as a human taking the chat over (ADR 0018).
 - `wa_contact_profile`: the business profile (name, address, email, categories, opening
   hours) and the photo of a known contact or group, backed by `GET /contacts/:jid/profile`.
 - A draft to a number never contacted checks that it is on WhatsApp (`NOT_ON_WHATSAPP`) and

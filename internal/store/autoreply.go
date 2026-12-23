@@ -109,6 +109,32 @@ func (s *Store) LastOutboundMessageAt(chatJID string) (*int64, error) {
 	return ts, err
 }
 
+// ReserveAutoReaction records that the mode reacts to the message, and reports false when it
+// already did.
+func (s *Store) ReserveAutoReaction(messageID, chatJID string, messageTS, now int64) (bool, error) {
+	res, err := s.w.Exec(`INSERT INTO autoreply_reactions (message_id, chat_jid, message_ts, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(message_id) DO NOTHING`, messageID, chatJID, messageTS, now)
+	if err != nil {
+		return false, err
+	}
+	n, err := changes(res)
+	return n == 1, err
+}
+
+// ReleaseAutoReaction undoes ReserveAutoReaction for a reaction that did not go.
+func (s *Store) ReleaseAutoReaction(messageID string) error {
+	_, err := s.w.Exec(`DELETE FROM autoreply_reactions WHERE message_id = ?`, messageID)
+	return err
+}
+
+// LastAutoReactedMessageAt is the time of the newest message of chatJID the mode reacted to,
+// nil if none.
+func (s *Store) LastAutoReactedMessageAt(chatJID string) (*int64, error) {
+	var ts *int64
+	err := s.r.QueryRow(`SELECT MAX(message_ts) FROM autoreply_reactions WHERE chat_jid = ?`, chatJID).Scan(&ts)
+	return ts, err
+}
+
 // OwnerApprovalUsed reports whether the owner's approval message already released a reply.
 func (s *Store) OwnerApprovalUsed(messageID string) (bool, error) {
 	var n int
@@ -155,12 +181,13 @@ func (s *Store) IsAutoReplyMessage(messageID string) (bool, error) {
 }
 
 // LastHumanMessageAt is the newest message from the account in the chat, at or after
-// since, that the autoreply mode did not send, leaving out excludeID. Nil when none.
+// since, that the autoreply mode did not send, leaving out excludeID. Nil when none. A
+// reaction is not a message here: a thumbs up from the phone takes no chat over.
 func (s *Store) LastHumanMessageAt(chatJID string, since int64, excludeID string) (*int64, error) {
 	var ts *int64
 	err := s.r.QueryRow(
 		`SELECT MAX(m.ts) FROM messages m
-        WHERE m.chat_jid = ? AND m.from_me = 1 AND m.ts >= ? AND m.id != ?
+        WHERE m.chat_jid = ? AND m.from_me = 1 AND m.type != 'reaction' AND m.ts >= ? AND m.id != ?
           AND NOT EXISTS (SELECT 1 FROM autoreply_messages a WHERE a.message_id = m.id)`,
 		chatJID, since, excludeID).Scan(&ts)
 	return ts, err

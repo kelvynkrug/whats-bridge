@@ -79,6 +79,7 @@ func (s *Server) routes() (*http.ServeMux, map[string]string) {
 	handle("POST", autoReplyPath, s.autoReply)
 	handle("POST", followUpPath, s.autoFollowUp)
 	handle("POST", stagePath, s.autoStage)
+	handle("POST", reactPath, s.autoReact)
 	handle("POST", "/auto/stages/labels", s.autoStageLabels)
 	handle("GET", "/auto", s.autoStatus)
 	handle("POST", "/auto/pause", s.autoSwitch(true))

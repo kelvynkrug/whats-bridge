@@ -51,6 +51,9 @@ type fakeConn struct {
 	labels   map[string]bool
 	labelErr error
 	labelled []string
+	// reactions are the calls of React.
+	reactErr  error
+	reactions []string
 	// createdLabels are the names CreateLabels was asked for.
 	createdLabels []string
 	// sendStarted, when set, receives each text right before SendText returns.
@@ -192,6 +195,19 @@ func (f *fakeConn) CreateLabels(_ context.Context, names []string) ([]domain.Lab
 		out = append(out, domain.Label{ID: fmt.Sprint(100 + i), Name: name})
 	}
 	return out, nil
+}
+
+func (f *fakeConn) React(ctx context.Context, chatJID, messageID, emoji string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if f.reactErr != nil {
+		return f.reactErr
+	}
+	f.reactions = append(f.reactions, chatJID+" "+messageID+" "+emoji)
+	return nil
 }
 
 func (f *fakeConn) LabelChat(_ context.Context, chatJID string, add, remove []string) (domain.LabelChange, error) {

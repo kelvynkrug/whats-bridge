@@ -425,6 +425,7 @@ const (
 	AuditAutoReplyTakeover AuditAction = "autoreply.takeover"
 	AuditAutoReplyStage    AuditAction = "autoreply.stage"
 	AuditAutoReplyLabels   AuditAction = "autoreply.labels_created"
+	AuditAutoReplyReacted  AuditAction = "autoreply.reacted"
 )
 
 // AuditEvent is an append-only audit record. Every send leaves one.
@@ -606,6 +607,21 @@ type AutoReplyInput struct {
 type FollowUpInput struct {
 	ChatJID string `json:"chatJid"`
 	Text    string `json:"text"`
+}
+
+// ReactionInput is the body of POST /auto/react (ADR 0018).
+type ReactionInput struct {
+	ChatJID   string `json:"chatJid"`
+	MessageID string `json:"messageId"`
+	Emoji     string `json:"emoji"`
+}
+
+// ReactionResult is the answer of POST /auto/react.
+type ReactionResult struct {
+	ChatJID   string `json:"chatJid"`
+	MessageID string `json:"messageId"`
+	// Emoji is the emoji as written in the list of the mode.
+	Emoji string `json:"emoji"`
 }
 
 // StageInput is the body of POST /auto/stage (ADR 0016).

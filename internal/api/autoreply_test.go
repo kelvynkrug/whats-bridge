@@ -17,6 +17,7 @@ type stubAuto struct {
 	replies   []domain.AutoReplyInput
 	followUps []domain.FollowUpInput
 	stages    []domain.StageInput
+	reactions []domain.ReactionInput
 	calls     []string
 	err       error
 }
@@ -34,6 +35,11 @@ func (a *stubAuto) FollowUp(_ context.Context, in domain.FollowUpInput) (string,
 func (a *stubAuto) SetStage(_ context.Context, in domain.StageInput) (domain.StageChange, error) {
 	a.stages = append(a.stages, in)
 	return domain.StageChange{ChatJID: in.ChatJID, Stage: in.Stage, Removed: []string{}, Changed: true}, a.err
+}
+
+func (a *stubAuto) React(_ context.Context, in domain.ReactionInput) (domain.ReactionResult, error) {
+	a.reactions = append(a.reactions, in)
+	return domain.ReactionResult(in), a.err
 }
 
 func (a *stubAuto) CreateStageLabels(_ context.Context, agent string) ([]string, error) {
@@ -190,6 +196,30 @@ func TestAutoStageRoute(t *testing.T) {
 	}
 	if len(auto.stages) != 1 || auto.stages[0].Stage != "Proposta" {
 		t.Fatalf("stages %+v", auto.stages)
+	}
+}
+
+func TestAutoReactRoute(t *testing.T) {
+	auto := &stubAuto{}
+	s, _ := newAutoServer(t, auto, autoToken)
+	const body = `{"chatJid":"5511@s.whatsapp.net","messageId":"m1","emoji":"🙏"}`
+	if rec := callAs(t, s, autoToken, "POST", "/auto/react", body); rec.Code != 200 || rec.Body.String() != body {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := callAs(t, s, testToken, "POST", "/auto/react", body); rec.Code != 403 || errorCode(t, rec) != "AUTOREPLY_TOKEN_REQUIRED" {
+		t.Fatalf("API token on /auto/react: %d %s", rec.Code, rec.Body)
+	}
+	for _, bad := range []string{`{"messageId":"m1","emoji":"🙏"}`, `{"chatJid":"5511@s.whatsapp.net","emoji":"🙏"}`, `{"chatJid":"5511@s.whatsapp.net","messageId":"m1"}`,
+		`{"chatJid":"5511@s.whatsapp.net","messageId":"m1","emoji":"🙏","text":"oi"}`} {
+		if rec := callAs(t, s, autoToken, "POST", "/auto/react", bad); rec.Code != 400 {
+			t.Errorf("%s: %d", bad, rec.Code)
+		}
+	}
+	if rec := callAs(t, s, autoToken, "POST", "/messages/m1/react", `{"emoji":"🙏"}`); rec.Code != 403 {
+		t.Errorf("autoreply token on /messages/m1/react: %d", rec.Code)
+	}
+	if len(auto.reactions) != 1 {
+		t.Fatalf("reactions %+v", auto.reactions)
 	}
 }
 
