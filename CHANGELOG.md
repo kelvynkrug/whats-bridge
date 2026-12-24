@@ -98,6 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- MCP errors carry `action`, with what the agent must do next, and a `wa_media` result with
+  `error` carries `errorAction`. The server instructions now hold the safety rules of every tool,
+  with or without an account label, and `docs/agents.md` keeps only what the tools cannot say.
 - A message deleted by retention or by `POST /chats/:jid/forget` also leaves the free pages and
   the search index of `wa.db`. What older versions already deleted needs one `VACUUM`
   (`docs/operations.md`).

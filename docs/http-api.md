@@ -130,9 +130,9 @@ versions; do not parse it. `detail` is present only for some codes.
 
 The codes of the autoreply mode are listed in [its section](#autoreply).
 
-How a client should react to the gate errors (ask the human on ambiguity, never retry
-`RATE_LIMITED` in a loop, retry `chat` once after `retryAfterMs` with the same token) is
-described in [`agents.md`](agents.md).
+How a client should react to the gate errors: ask the human on ambiguity, never retry
+`RATE_LIMITED` in a loop, retry the `chat` scope once after `retryAfterMs` with the same
+token. The MCP server adds that guidance to every error as `action`.
 
 ### Media errors
 

@@ -1146,10 +1146,12 @@ Every tool that returns third-party text (`wa_read_messages`, `wa_search`, `wa_m
 - Every HTTP call made inside a tool carries `X-WA-Tool: <tool name>`, so metrics record
   the tool instead of the route.
 - `phoneJid` and `senderPhoneJid` are removed before results reach the agent.
-- The account description (`account.json` or `WA_ACCOUNT_LABEL`) becomes the server
-  instructions, so the agent knows which number it reads from and sends with.
+- The server instructions carry the account description (`account.json` or
+  `WA_ACCOUNT_LABEL`), so the agent knows which number it reads from and sends with, and the
+  safety rules that hold for every tool (`safetyRules` in `internal/mcp/mcp.go`).
 - Results are pretty-printed JSON, never concatenated prose. Errors come back as tool
-  errors with `{ code, message, detail? }`. Besides the daemon's codes, the MCP server has
+  errors with `{ code, message, action, detail? }`, where `action` says what the agent must
+  do next (`internal/mcp/actions.go`); a `wa_media` result with `error` gets `errorAction`. Besides the daemon's codes, the MCP server has
   its own: `NO_TOKEN`, `CONNECTION_REFUSED`, `TIMEOUT`, `MISSING_FIELDS` (a step 1 call
   without its required arguments), `UNEXPECTED_ERROR`, and `HTTP_<status>` when the daemon
   answers without an envelope.
@@ -1203,8 +1205,8 @@ it. Mandatory mitigations:
    `wa_read_messages` returns JSON, never concatenated prose.
 2. The two-step gate exists precisely so that no injection can send on its own: it would
    need the confirm token, and the token goes to the human through the preview.
-3. [`agents.md`](agents.md) warns the model about this explicitly, and the tool
-   descriptions repeat it.
+3. The server instructions and the tool descriptions warn the model about this explicitly,
+   and [`agents.md`](agents.md) repeats it.
 4. Never execute anything derived from message content. No shell, no eval, no templating
    of commands with message text.
 
